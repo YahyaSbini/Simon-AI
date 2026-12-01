@@ -202,7 +202,7 @@ export async function updateMoneyItem(
     const rescheduled = JSON.stringify(before) !== JSON.stringify(after);
     let fillFrom: string | null | undefined;
 
-    if (rescheduled && !before.repeats && !after.repeats) {
+    if (rescheduled && !before.repeats && !after.repeats && !row.paused) {
       await tx
         .update(financeEntry)
         .set({ date: after.startDate, updatedAt: new Date() })
