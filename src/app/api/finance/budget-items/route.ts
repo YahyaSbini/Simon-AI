@@ -6,7 +6,7 @@ import { ownsCategory, serializeBudgetItem } from "@/lib/finance";
 import { requireUserId } from "@/lib/session";
 import { budgetItemInput, budgetPickInput } from "@/lib/validation";
 
-/** Adds one item by hand, or copies picked In/Out items, into a month's budget. */
+/** Adds one item by hand, or copies picked Expected In/Out items, into a month's budget. */
 export async function POST(request: Request) {
   const userId = await requireUserId();
 

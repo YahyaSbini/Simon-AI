@@ -1,4 +1,5 @@
 import type { EntryKind, Frequency, Priority, TaskType } from "@/db/schema";
+import type { Schedule } from "@/lib/recurrence";
 
 export type ListItem = {
   id: string;
@@ -62,15 +63,14 @@ export type EntryItem = {
   expected: boolean;
 };
 
-export type MoneyItemRow = {
+export type MoneyItemRow = Schedule & {
   id: string;
   kind: EntryKind;
   name: string;
   categoryId: string | null;
   amountCents: number;
-  day: number;
-  repeats: boolean;
-  startMonth: string;
+  expected: boolean;
+  paused: boolean;
 };
 
 export type BudgetItemRow = {

@@ -171,7 +171,7 @@ export function BudgetView({
               {item.moneyItemId ? (
                 <Repeat
                   className="text-muted-foreground size-3.5 shrink-0"
-                  aria-label="From In/Out Items"
+                  aria-label="From Expected In/Out"
                 />
               ) : null}
             </p>
@@ -366,8 +366,8 @@ function PickPanel({
       ) : (
         <p className="text-muted-foreground px-2 py-2 text-sm">
           Nothing here yet. Add items in{" "}
-          <Link href="/finance/items" className="text-azure hover:underline">
-            In/Out Items
+          <Link href="/finance/expected" className="text-azure hover:underline">
+            Expected In/Out
           </Link>
           .
         </p>

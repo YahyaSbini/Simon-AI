@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, lte } from "drizzle-orm";
 import { db } from "@/db";
 import type {
   BudgetItem,
@@ -90,6 +90,60 @@ export async function ensureFinanceSetup(userId: string): Promise<void> {
       })),
     );
   }
+
+  const [needsSaving] = await db
+    .update(financeSettings)
+    .set({ savingCategoriesAdded: true })
+    .where(
+      and(
+        eq(financeSettings.userId, userId),
+        eq(financeSettings.savingCategoriesAdded, false),
+      ),
+    )
+    .returning();
+
+  if (needsSaving) {
+    await db.insert(financeCategory).values([
+      {
+        userId,
+        kind: "expense",
+        name: "Saving",
+        savingRole: "saving",
+        position: 100,
+      },
+      {
+        userId,
+        kind: "income",
+        name: "From Saving",
+        savingRole: "from_saving",
+        position: 100,
+      },
+    ]);
+  }
+}
+
+/** Entries in the Saving and From Saving categories, newest first, up to today. */
+export async function getSavingFlows(userId: string, today: string) {
+  const rows = await db
+    .select({ entry: financeEntry, role: financeCategory.savingRole })
+    .from(financeEntry)
+    .innerJoin(financeCategory, eq(financeEntry.categoryId, financeCategory.id))
+    .where(
+      and(
+        eq(financeEntry.userId, userId),
+        isNotNull(financeCategory.savingRole),
+        lte(financeEntry.date, today),
+      ),
+    )
+    .orderBy(desc(financeEntry.date), desc(financeEntry.createdAt));
+  return {
+    saved: rows
+      .filter((row) => row.role === "saving")
+      .map((row) => serializeEntry(row.entry)),
+    taken: rows
+      .filter((row) => row.role === "from_saving")
+      .map((row) => serializeEntry(row.entry)),
+  };
 }
 
 export async function getCategories(userId: string): Promise<CategoryItem[]> {
@@ -209,7 +263,7 @@ export async function getBudgetYearSummary(
   return months;
 }
 
-/** Everything a month view needs, after filling In/Out item copies. */
+/** Everything a month view needs, after filling Expected In/Out copies. */
 export async function getFinanceMonth(
   userId: string,
   month: string,
