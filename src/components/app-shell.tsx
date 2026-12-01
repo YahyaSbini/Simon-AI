@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  ArrowLeftRight,
   CalendarClock,
+  CalendarSync,
   CalendarRange,
   CheckCheck,
   Clock,
@@ -94,7 +94,11 @@ export const modules: Module[] = [
     routes: ["/finance"],
     views: [
       { href: "/finance", label: "Income and Outcomes", icon: Landmark },
-      { href: "/finance/items", label: "In/Out Items", icon: ArrowLeftRight },
+      {
+        href: "/finance/expected",
+        label: "Expected In/Out",
+        icon: CalendarSync,
+      },
       { href: "/finance/budget", label: "Budget", icon: Wallet },
       { href: "/finance/savings", label: "Savings", icon: PiggyBank },
       { href: "/finance/categories", label: "Categories", icon: Tags },

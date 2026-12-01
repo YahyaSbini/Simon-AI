@@ -72,7 +72,7 @@ Conventions:
 - Weekdays are ISO numbers: 1 = Monday ... 6 = Saturday, 7 = Sunday. The user's week starts on Saturday.
 - Money is AED only, in integer cents: 150 AED = 15000.
 - Task and routine "type": "independent" stands alone, "dependent" needs a parentTaskId/parentRoutineId, "hybrid" may have one. activityId links it to an activity.
-- Finance: In/Out Items (money items) are recurring templates that create real entries each month. Budget items are planning only and never create entries. Entries with expected = true are not counted as received or paid yet.
+- Finance: Expected In/Out items (money items) are recurring templates that create real entries on their schedule (every N days, weeks, months or years; weekly on chosen ISO weekdays; monthly on day, 31 = last day; yearly on the start date), up to 12 months ahead. With expected = true their entries are added as expected. Paused items add nothing new. Entries in categories with a saving role show on the Savings page. Budget items are planning only and never create entries. Entries with expected = true are not counted as received or paid yet.
 - Read before you change: look up ids with the list_* / get_* tools. Updates only change the fields you pass.`;
 
 type RouteHandler = (
@@ -563,7 +563,7 @@ export function createSimonServer(owner: ApiKeyOwner): McpServer {
 
   server.registerTool(
     "list_money_items",
-    { description: "In/Out Items: recurring income and outcome templates.", annotations: readOnly },
+    { description: "Expected In/Out: recurring income and outcome templates.", annotations: readOnly },
     async () => json({ items: await getMoneyItems(userId) }),
   );
 
@@ -571,7 +571,7 @@ export function createSimonServer(owner: ApiKeyOwner): McpServer {
     "create_money_item",
     {
       description:
-        "Create an In/Out Item. It adds a real entry on `day` of each month from startMonth (12 months ahead) if repeats, else once.",
+        "Create an Expected In/Out item. From startDate it adds a real entry on each scheduled date (12 months ahead) if repeats, else once. unit defaults to month, interval to 1, day to the start date's day.",
       inputSchema: moneyItemInput.shape,
     },
     (body) => callRoute(moneyItemsRoute.POST, { method: "POST", body }),
@@ -581,7 +581,7 @@ export function createSimonServer(owner: ApiKeyOwner): McpServer {
     "update_money_item",
     {
       description:
-        "Change an In/Out Item. Name, category and day apply to all months; a new amount applies from next month on.",
+        "Change an Expected In/Out item. Name and category apply to all entries; a new amount applies from next month on; schedule, expected and paused changes apply to entries after today.",
       inputSchema: { id, ...moneyItemUpdate.shape },
     },
     ({ id, ...body }) => callRoute(moneyItemRoute.PATCH, { method: "PATCH", id, body }),
@@ -590,7 +590,7 @@ export function createSimonServer(owner: ApiKeyOwner): McpServer {
   server.registerTool(
     "delete_money_item",
     {
-      description: "Delete an In/Out Item and its future entries.",
+      description: "Delete an Expected In/Out item and its entries after this month.",
       inputSchema: { id },
       annotations: destructive,
     },
@@ -609,7 +609,7 @@ export function createSimonServer(owner: ApiKeyOwner): McpServer {
   server.registerTool(
     "add_budget_items_from_money_items",
     {
-      description: "Copy In/Out Items into a month's budget.",
+      description: "Copy Expected In/Out items into a month's budget.",
       inputSchema: budgetPickInput.shape,
     },
     (body) => callRoute(budgetItemsRoute.POST, { method: "POST", body }),

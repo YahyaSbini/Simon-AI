@@ -1,13 +1,13 @@
 import { redirect } from "next/navigation";
+import { ExpectedView } from "@/components/finance/expected-view";
 import { FinanceHeader } from "@/components/finance/finance-bits";
-import { ItemsView } from "@/components/finance/items-view";
 import { ensureFinanceSetup, getCategories } from "@/lib/finance";
 import { monthOf } from "@/lib/money";
 import { fillItemMonths, getMoneyItems } from "@/lib/money-items";
 import { getSession } from "@/lib/session";
 import { getTimeZone, todayIn } from "@/lib/timezone";
 
-export default async function ItemsPage() {
+export default async function ExpectedPage() {
   const session = await getSession();
 
   if (!session) {
@@ -25,8 +25,9 @@ export default async function ItemsPage() {
 
   return (
     <div className="space-y-6">
-      <FinanceHeader title="In/Out Items" />
-      <ItemsView
+      <FinanceHeader title="Expected In/Out" />
+      <ExpectedView
+        today={today}
         currentMonth={monthOf(today)}
         categories={categories}
         initialItems={items}

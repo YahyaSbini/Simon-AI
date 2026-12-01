@@ -277,7 +277,7 @@ export function FinanceOverview({
                             {entry.moneyItemId ? (
                               <Repeat
                                 className="text-muted-foreground size-3.5 shrink-0"
-                                aria-label="From an In/Out item"
+                                aria-label="From an Expected In/Out item"
                               />
                             ) : null}
                             {entry.expected ? (

@@ -23,11 +23,21 @@ import {
   addMonths,
   formatMoney,
   formatMonth,
-  isMonthKey,
+  formatShortDate,
   ordinal,
   parseAmount,
   toAmountInput,
 } from "@/lib/money";
+import {
+  describeSchedule,
+  nextDates,
+  type RepeatUnit,
+  type Schedule,
+  unitLabel,
+  weekdayOf,
+  weekdayShort,
+  weekOrder,
+} from "@/lib/recurrence";
 import type { EntryKind } from "@/db/schema";
 import type { CategoryItem, MoneyItemRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -37,21 +47,107 @@ type Draft = {
   name: string;
   amount: string;
   categoryId: string;
+  repeat: "once" | RepeatUnit;
+  interval: string;
+  weekdays: number[];
   day: string;
-  startMonth: string;
-  repeats: boolean;
+  startDate: string;
+  ends: "never" | "on" | "after";
+  endsOn: string;
+  endsAfter: string;
+  expected: boolean;
+  paused: boolean;
 };
+
+function draftOf(item: MoneyItemRow): Draft {
+  return {
+    kind: item.kind,
+    name: item.name,
+    amount: toAmountInput(item.amountCents),
+    categoryId: item.categoryId ?? "",
+    repeat: item.repeats ? item.unit : "once",
+    interval: String(item.interval),
+    weekdays: item.weekdays,
+    day: String(item.day),
+    startDate: item.startDate,
+    ends: item.endsOn ? "on" : item.endsAfter ? "after" : "never",
+    endsOn: item.endsOn ?? "",
+    endsAfter: item.endsAfter ? String(item.endsAfter) : "",
+    expected: item.expected,
+    paused: item.paused,
+  };
+}
+
+function emptyDraft(kind: EntryKind, today: string): Draft {
+  return {
+    kind,
+    name: "",
+    amount: "",
+    categoryId: "",
+    repeat: "month",
+    interval: "1",
+    weekdays: [],
+    day: String(Number(today.slice(8, 10))),
+    startDate: today,
+    ends: "never",
+    endsOn: "",
+    endsAfter: "",
+    expected: false,
+    paused: false,
+  };
+}
+
+/** The schedule a draft describes, or a message saying what to fix. */
+function scheduleOfDraft(draft: Draft): Schedule | string {
+  const interval = Number(draft.interval);
+  const day = Number(draft.day);
+  const endsAfter = Number(draft.endsAfter);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.startDate)) {
+    return "Pick the date it starts on.";
+  }
+  if (!(Number.isInteger(interval) && interval >= 1 && interval <= 99)) {
+    return "Repeat every 1 to 99.";
+  }
+  if (!(Number.isInteger(day) && day >= 1 && day <= 31)) {
+    return "Pick a day of the month.";
+  }
+  if (draft.repeat !== "once" && draft.ends === "on") {
+    if (!draft.endsOn) return "Pick the date it ends on.";
+    if (draft.endsOn < draft.startDate)
+      return "The end date is before the start.";
+  }
+  if (
+    draft.repeat !== "once" &&
+    draft.ends === "after" &&
+    !(Number.isInteger(endsAfter) && endsAfter >= 1 && endsAfter <= 999)
+  ) {
+    return "End after 1 to 999 times.";
+  }
+  const repeats = draft.repeat !== "once";
+  return {
+    repeats,
+    unit: repeats ? (draft.repeat as RepeatUnit) : "month",
+    interval: repeats ? interval : 1,
+    weekdays: draft.repeat === "week" ? draft.weekdays : [],
+    day: draft.repeat === "month" ? day : Number(draft.startDate.slice(8, 10)),
+    startDate: draft.startDate,
+    endsOn: repeats && draft.ends === "on" ? draft.endsOn : null,
+    endsAfter: repeats && draft.ends === "after" ? endsAfter : null,
+  };
+}
 
 const sections: { kind: EntryKind; title: string; placeholder: string }[] = [
   { kind: "income", title: "Income", placeholder: "e.g. Salary" },
   { kind: "expense", title: "Outcome", placeholder: "e.g. Rent" },
 ];
 
-export function ItemsView({
+export function ExpectedView({
+  today,
   currentMonth,
   categories,
   initialItems,
 }: {
+  today: string;
   currentMonth: string;
   categories: CategoryItem[];
   initialItems: MoneyItemRow[];
@@ -60,7 +156,7 @@ export function ItemsView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [addingKind, setAddingKind] = useState<EntryKind | null>(null);
   const [saving, setSaving] = useState(false);
-  const { closed, setOpen } = useClosedSections("finance-items-closed");
+  const { closed, setOpen } = useClosedSections("finance-expected-closed");
   const categoryName = useMemo(
     () => new Map(categories.map((item) => [item.id, item.name])),
     [categories],
@@ -69,7 +165,6 @@ export function ItemsView({
   function toPayload(draft: Draft) {
     const name = draft.name.trim();
     const amountCents = parseAmount(draft.amount);
-    const day = Number(draft.day);
     if (!name) {
       toast.error("Give the item a name.");
       return null;
@@ -78,12 +173,9 @@ export function ItemsView({
       toast.error("Enter an amount above zero.");
       return null;
     }
-    if (!(Number.isInteger(day) && day >= 1 && day <= 31)) {
-      toast.error("Pick a day of the month, 1 to 31.");
-      return null;
-    }
-    if (!isMonthKey(draft.startMonth)) {
-      toast.error("Pick the month it starts in.");
+    const schedule = scheduleOfDraft(draft);
+    if (typeof schedule === "string") {
+      toast.error(schedule);
       return null;
     }
     return {
@@ -91,8 +183,9 @@ export function ItemsView({
       name,
       amountCents,
       categoryId: draft.categoryId || null,
-      day,
-      repeats: draft.repeats,
+      ...schedule,
+      expected: draft.expected,
+      paused: draft.paused,
     };
   }
 
@@ -103,7 +196,7 @@ export function ItemsView({
     const result = await sendJson<{ item: MoneyItemRow }>(
       "/api/finance/items",
       "POST",
-      { ...payload, startMonth: draft.startMonth },
+      payload,
     );
     setSaving(false);
     if (!result) {
@@ -149,18 +242,11 @@ export function ItemsView({
       return (
         <li key={item.id} className="list-none py-1">
           <ItemForm
-            initial={{
-              kind: item.kind,
-              name: item.name,
-              amount: toAmountInput(item.amountCents),
-              categoryId: item.categoryId ?? "",
-              day: String(item.day),
-              startMonth: item.startMonth,
-              repeats: item.repeats,
-            }}
+            initial={draftOf(item)}
+            today={today}
             placeholder={item.name}
             categories={categories}
-            amountNote={`A new amount applies from ${formatMonth(addMonths(currentMonth, 1))}.`}
+            amountNote={`A new amount applies from ${formatMonth(addMonths(currentMonth, 1))}; schedule changes apply after today.`}
             onSubmit={(draft) => updateItem(item, draft)}
             editing
             onCancel={() => setEditingId(null)}
@@ -172,9 +258,7 @@ export function ItemsView({
     const category = item.categoryId
       ? categoryName.get(item.categoryId)
       : undefined;
-    const repetition = item.repeats
-      ? `Every month on the ${ordinal(item.day)}, from ${formatMonth(item.startMonth)}`
-      : `Once, ${ordinal(item.day)} of ${formatMonth(item.startMonth)}`;
+    const [next] = item.paused ? [] : nextDates(item, today, 1);
 
     return (
       <li key={item.id} className="group/row py-1.5">
@@ -187,9 +271,23 @@ export function ItemsView({
                   {category}
                 </Badge>
               ) : null}
+              {item.expected ? (
+                <Badge variant="outline" className="font-normal">
+                  Expected
+                </Badge>
+              ) : null}
+              {item.paused ? (
+                <Badge
+                  variant="outline"
+                  className="text-muted-foreground font-normal"
+                >
+                  Paused
+                </Badge>
+              ) : null}
             </TooltipTrigger>
             <TooltipContent side="top" align="start">
-              {repetition}
+              {describeSchedule(item)}
+              {next ? ` · next ${formatShortDate(next)}` : ""}
             </TooltipContent>
           </Tooltip>
           <span
@@ -272,15 +370,8 @@ export function ItemsView({
               ) : null}
               {addingKind === section.kind ? (
                 <ItemForm
-                  initial={{
-                    kind: section.kind,
-                    name: "",
-                    amount: "",
-                    categoryId: "",
-                    day: "1",
-                    startMonth: currentMonth,
-                    repeats: true,
-                  }}
+                  initial={emptyDraft(section.kind, today)}
+                  today={today}
                   placeholder={section.placeholder}
                   categories={categories}
                   saving={saving}
@@ -296,8 +387,19 @@ export function ItemsView({
   );
 }
 
+const repeatOptions: { value: Draft["repeat"]; label: string }[] = [
+  { value: "once", label: "Once" },
+  { value: "day", label: "Daily" },
+  { value: "week", label: "Weekly" },
+  { value: "month", label: "Monthly" },
+  { value: "year", label: "Yearly" },
+];
+
+const fieldLabel = "text-muted-foreground flex items-center gap-1.5 text-sm";
+
 function ItemForm({
   initial,
+  today,
   placeholder,
   categories,
   amountNote,
@@ -307,6 +409,7 @@ function ItemForm({
   onCancel,
 }: {
   initial: Draft;
+  today: string;
   placeholder: string;
   categories: CategoryItem[];
   amountNote?: string;
@@ -317,6 +420,25 @@ function ItemForm({
 }) {
   const [draft, setDraft] = useState<Draft>(initial);
   const kindCategories = categories.filter((item) => item.kind === draft.kind);
+  const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
+  const repeats = draft.repeat !== "once";
+  const schedule = scheduleOfDraft(draft);
+  const upcoming =
+    typeof schedule === "string"
+      ? null
+      : nextDates(schedule, later(today, schedule.startDate), 3);
+  const shownWeekdays = draft.weekdays.length
+    ? draft.weekdays
+    : /^\d{4}-\d{2}-\d{2}$/.test(draft.startDate)
+      ? [weekdayOf(draft.startDate)]
+      : [];
+
+  function toggleWeekday(day: number) {
+    const next = shownWeekdays.includes(day)
+      ? shownWeekdays.filter((item) => item !== day)
+      : [...shownWeekdays, day];
+    if (next.length) set({ weekdays: next });
+  }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -332,7 +454,7 @@ function ItemForm({
       <div className="flex flex-wrap items-center gap-2">
         <Input
           value={draft.name}
-          onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+          onChange={(event) => set({ name: event.target.value })}
           placeholder={placeholder}
           aria-label="Name"
           maxLength={80}
@@ -341,9 +463,7 @@ function ItemForm({
         />
         <Input
           value={draft.amount}
-          onChange={(event) =>
-            setDraft({ ...draft, amount: event.target.value })
-          }
+          onChange={(event) => set({ amount: event.target.value })}
           inputMode="decimal"
           placeholder="0.00"
           aria-label="Amount"
@@ -351,9 +471,7 @@ function ItemForm({
         />
         <select
           value={draft.categoryId}
-          onChange={(event) =>
-            setDraft({ ...draft, categoryId: event.target.value })
-          }
+          onChange={(event) => set({ categoryId: event.target.value })}
           aria-label="Category"
           className={cn(selectClass, "w-36")}
         >
@@ -366,43 +484,151 @@ function ItemForm({
         </select>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="text-muted-foreground flex items-center gap-1.5 text-sm">
-          Day
-          <Input
-            type="number"
-            min={1}
-            max={31}
-            value={draft.day}
+        <label className={fieldLabel}>
+          Repeat
+          <select
+            value={draft.repeat}
             onChange={(event) =>
-              setDraft({ ...draft, day: event.target.value })
+              set({ repeat: event.target.value as Draft["repeat"] })
             }
-            aria-label="Day of month"
-            className="w-16 tabular-nums"
+            aria-label="Repeat"
+            className={cn(selectClass, "w-28")}
+          >
+            {repeatOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {repeats ? (
+          <label className={fieldLabel}>
+            every
+            <Input
+              type="number"
+              min={1}
+              max={99}
+              value={draft.interval}
+              onChange={(event) => set({ interval: event.target.value })}
+              aria-label="Repeat every"
+              className="w-16 tabular-nums"
+            />
+            {unitLabel(draft.repeat as RepeatUnit, Number(draft.interval) || 1)}
+          </label>
+        ) : null}
+        {draft.repeat === "month" ? (
+          <label className={fieldLabel}>
+            on
+            <select
+              value={draft.day}
+              onChange={(event) => set({ day: event.target.value })}
+              aria-label="Day of month"
+              className={cn(selectClass, "w-24")}
+            >
+              {Array.from({ length: 30 }, (_, index) => index + 1).map(
+                (day) => (
+                  <option key={day} value={day}>
+                    {ordinal(day)}
+                  </option>
+                ),
+              )}
+              <option value={31}>Last day</option>
+            </select>
+          </label>
+        ) : null}
+        <label className={fieldLabel}>
+          {repeats ? "Starts" : "On"}
+          <Input
+            type="date"
+            value={draft.startDate}
+            onChange={(event) => set({ startDate: event.target.value })}
+            aria-label="Start date"
+            className="w-40"
           />
         </label>
-        {editing ? null : (
-          <label className="text-muted-foreground flex items-center gap-1.5 text-sm">
-            From
-            <Input
-              type="month"
-              value={draft.startMonth}
+        {repeats ? (
+          <label className={fieldLabel}>
+            Ends
+            <select
+              value={draft.ends}
               onChange={(event) =>
-                setDraft({ ...draft, startMonth: event.target.value })
+                set({ ends: event.target.value as Draft["ends"] })
               }
-              aria-label="Start month"
-              className="w-40"
-            />
+              aria-label="Ends"
+              className={cn(selectClass, "w-28")}
+            >
+              <option value="never">Never</option>
+              <option value="on">On date</option>
+              <option value="after">After</option>
+            </select>
           </label>
-        )}
+        ) : null}
+        {repeats && draft.ends === "on" ? (
+          <Input
+            type="date"
+            value={draft.endsOn}
+            min={draft.startDate}
+            onChange={(event) => set({ endsOn: event.target.value })}
+            aria-label="End date"
+            className="w-40"
+          />
+        ) : null}
+        {repeats && draft.ends === "after" ? (
+          <label className={fieldLabel}>
+            <Input
+              type="number"
+              min={1}
+              max={999}
+              value={draft.endsAfter}
+              onChange={(event) => set({ endsAfter: event.target.value })}
+              aria-label="Number of times"
+              className="w-16 tabular-nums"
+            />
+            times
+          </label>
+        ) : null}
+      </div>
+      {draft.repeat === "week" ? (
+        <div
+          className="flex flex-wrap items-center gap-1"
+          role="group"
+          aria-label="Weekdays"
+        >
+          {weekOrder.map((day) => {
+            const on = shownWeekdays.includes(day);
+            return (
+              <Button
+                key={day}
+                type="button"
+                size="sm"
+                variant={on ? "default" : "outline"}
+                aria-pressed={on}
+                onClick={() => toggleWeekday(day)}
+                className="w-12"
+              >
+                {weekdayShort[day]}
+              </Button>
+            );
+          })}
+        </div>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
         <label className="text-muted-foreground flex min-h-9 cursor-pointer items-center gap-2 px-1 text-sm select-none">
           <Checkbox
-            checked={draft.repeats}
-            onCheckedChange={(checked) =>
-              setDraft({ ...draft, repeats: checked })
-            }
+            checked={draft.expected}
+            onCheckedChange={(checked) => set({ expected: checked })}
           />
-          Repeat monthly
+          Add as expected
         </label>
+        {editing ? (
+          <label className="text-muted-foreground flex min-h-9 cursor-pointer items-center gap-2 px-1 text-sm select-none">
+            <Checkbox
+              checked={draft.paused}
+              onCheckedChange={(checked) => set({ paused: checked })}
+            />
+            Paused
+          </label>
+        ) : null}
         <div className="ml-auto flex items-center gap-1">
           {onCancel ? (
             <Button
@@ -432,9 +658,22 @@ function ItemForm({
           </Button>
         </div>
       </div>
+      <p className="text-muted-foreground text-sm">
+        {typeof schedule === "string"
+          ? schedule
+          : draft.paused
+            ? "Paused: nothing new is added until you resume it."
+            : upcoming?.length
+              ? `Next: ${upcoming.map(formatShortDate).join(", ")}`
+              : "No upcoming dates."}
+      </p>
       {amountNote ? (
         <p className="text-muted-foreground text-sm">{amountNote}</p>
       ) : null}
     </form>
   );
+}
+
+function later(a: string, b: string): string {
+  return a > b ? a : b;
 }

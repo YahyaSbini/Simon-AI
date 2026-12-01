@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
@@ -400,10 +401,23 @@ export const timeSectionItem = pgTable(
 
 export const entryKind = pgEnum("entry_kind", ["income", "expense"]);
 
+export const savingRole = pgEnum("saving_role", ["saving", "from_saving"]);
+
+export const repeatUnit = pgEnum("repeat_unit", [
+  "day",
+  "week",
+  "month",
+  "year",
+]);
+
 export const financeSettings = pgTable("finance_settings", {
   userId: text("user_id")
     .primaryKey()
     .references(() => user.id, { onDelete: "cascade" }),
+  /** Set once the Saving / From Saving categories were added, so a deleted one stays deleted. */
+  savingCategoriesAdded: boolean("saving_categories_added")
+    .notNull()
+    .default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
@@ -417,6 +431,8 @@ export const financeCategory = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     kind: entryKind("kind").notNull(),
     name: text("name").notNull(),
+    /** Marks the categories shown on the Savings page. */
+    savingRole: savingRole("saving_role"),
     position: integer("position").notNull().default(0),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
@@ -448,7 +464,7 @@ export const legacyBudgetItem = pgTable(
   (t) => [index("budget_item_user_id_idx").on(t.userId)],
 );
 
-/** A planned income or outcome; a repeating one is copied into every month ahead. */
+/** An Expected In/Out item: income or outcome copied into Income and Outcomes on its schedule. */
 export const moneyItem = pgTable(
   "money_item",
   {
@@ -462,13 +478,30 @@ export const moneyItem = pgTable(
       onDelete: "set null",
     }),
     amountCents: integer("amount_cents").notNull(),
-    /** Day of month (1–31) the item falls on. */
+    /** Day of month (1–31, 31 = last day) for monthly items. */
     day: integer("day").notNull(),
     repeats: boolean("repeats").notNull().default(false),
-    /** First month (`YYYY-MM`) the item appears in. */
+    /** Repeats every `interval` units. */
+    unit: repeatUnit("unit").notNull().default("month"),
+    interval: integer("interval").notNull().default(1),
+    /** ISO weekdays (1 = Monday) for weekly items; empty = the start date's weekday. */
+    weekdays: integer("weekdays")
+      .array()
+      .notNull()
+      .default(sql`'{}'::integer[]`),
+    /** First date; null on older items, which start on `day` of `startMonth`. */
+    startDate: date("start_date"),
+    /** First month (`YYYY-MM`); kept in step with `startDate`. */
     startMonth: text("start_month").notNull(),
-    /** Last month copied into; later months are filled as time passes. */
+    endsOn: date("ends_on"),
+    endsAfter: integer("ends_after"),
+    /** Copies are added as expected, left out of totals until settled. */
+    expected: boolean("expected").notNull().default(false),
+    paused: boolean("paused").notNull().default(false),
+    /** Legacy: last month copied into, before `filledUntil`. */
     filledThrough: text("filled_through"),
+    /** Last date copied through; later dates are filled as time passes. */
+    filledUntil: date("filled_until"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -491,7 +524,7 @@ export const financeEntry = pgTable(
     budgetItemId: uuid("budget_item_id").references(() => legacyBudgetItem.id, {
       onDelete: "set null",
     }),
-    /** Set when the entry is a month's copy of an In/Out item. */
+    /** Set when the entry is a copy of an Expected In/Out item. */
     moneyItemId: uuid("money_item_id").references(() => moneyItem.id, {
       onDelete: "set null",
     }),
@@ -509,7 +542,7 @@ export const financeEntry = pgTable(
   ],
 );
 
-/** One planned income or outcome in a month's budget; `moneyItemId` is set when picked from an In/Out item. */
+/** One planned income or outcome in a month's budget; `moneyItemId` is set when picked from an Expected In/Out item. */
 export const budgetItem = pgTable(
   "budget_plan_item",
   {

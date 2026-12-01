@@ -163,7 +163,7 @@ export const budgetItemInput = z.object({
   categoryId: z.string().uuid().nullish(),
 });
 
-/** Copies In/Out items into a month's budget. */
+/** Copies Expected In/Out items into a month's budget. */
 export const budgetPickInput = z.object({
   month: z.string().refine(isMonthKey),
   moneyItemIds: z.array(z.string().uuid()).min(1).max(200),
@@ -178,15 +178,20 @@ export const moneyItemInput = z.object({
   name: z.string().trim().min(1).max(80),
   amountCents: cents,
   categoryId: z.string().uuid().nullish(),
-  day: z.number().int().min(1).max(31),
+  startDate: dateKey,
   repeats: z.boolean(),
-  startMonth: z.string().refine(isMonthKey),
+  unit: z.enum(["day", "week", "month", "year"]).optional(),
+  interval: z.number().int().min(1).max(99).optional(),
+  weekdays: z.array(z.number().int().min(1).max(7)).max(7).optional(),
+  /** Day of month for monthly items (31 = last day); defaults to the start date's day. */
+  day: z.number().int().min(1).max(31).optional(),
+  endsOn: dateKey.nullish(),
+  endsAfter: z.number().int().min(1).max(999).nullish(),
+  expected: z.boolean().optional(),
+  paused: z.boolean().optional(),
 });
 
-/** The start month is fixed once an item exists. */
-export const moneyItemUpdate = moneyItemInput
-  .omit({ startMonth: true })
-  .partial();
+export const moneyItemUpdate = moneyItemInput.partial();
 
 export const savingsGoalInput = z.object({
   name: z.string().trim().min(1).max(80),
