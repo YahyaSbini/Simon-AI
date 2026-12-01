@@ -73,8 +73,15 @@ function pendingDates(item: MoneyItem, today: string): string[] {
   );
 }
 
-/** Copies an item into its new dates. Each date is filled only once, so deleted copies stay deleted. */
-export async function fillItem(item: MoneyItem, today: string) {
+/**
+ * Copies an item into its new dates. Each date is filled only once, so deleted copies stay deleted.
+ * `currentMonthAmount` is used for copies in the current month, since a new amount starts next month.
+ */
+export async function fillItem(
+  item: MoneyItem,
+  today: string,
+  currentMonthAmount = item.amountCents,
+) {
   const pending = pendingDates(item, today);
   if (!pending.length) return;
   const kept = await db
@@ -87,6 +94,7 @@ export async function fillItem(item: MoneyItem, today: string) {
       ),
     );
   const taken = new Set(kept.map((row) => row.date));
+  const monthEnd = monthBounds(monthOf(today)).end;
   const dates = pending.filter((date) => !taken.has(date));
   const last = item.repeats
     ? later(horizon(today), dates.at(-1)!)
@@ -111,7 +119,8 @@ export async function fillItem(item: MoneyItem, today: string) {
         dates.map((date) => ({
           userId: item.userId,
           kind: item.kind,
-          amountCents: item.amountCents,
+          amountCents:
+            date <= monthEnd ? currentMonthAmount : item.amountCents,
           categoryId: item.categoryId,
           moneyItemId: item.id,
           date,
@@ -226,7 +235,7 @@ export async function updateMoneyItem(
     return row;
   });
 
-  await fillItem(updated, today);
+  await fillItem(updated, today, item.amountCents);
   return updated;
 }
 
