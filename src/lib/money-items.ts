@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, isNull } from "drizzle-orm";
+import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import type { MoneyItem } from "@/db/schema";
 import { financeEntry, moneyItem } from "@/db/schema";
@@ -82,20 +82,9 @@ export async function fillItem(
   today: string,
   currentMonthAmount = item.amountCents,
 ) {
-  const pending = pendingDates(item, today);
-  if (!pending.length) return;
-  const kept = await db
-    .select({ date: financeEntry.date })
-    .from(financeEntry)
-    .where(
-      and(
-        eq(financeEntry.moneyItemId, item.id),
-        gte(financeEntry.date, pending[0]),
-      ),
-    );
-  const taken = new Set(kept.map((row) => row.date));
+  const dates = pendingDates(item, today);
+  if (!dates.length) return;
   const monthEnd = monthBounds(monthOf(today)).end;
-  const dates = pending.filter((date) => !taken.has(date));
   const last = item.repeats
     ? later(horizon(today), dates.at(-1)!)
     : dates.at(-1)!;
@@ -114,7 +103,7 @@ export async function fillItem(
       )
       .returning({ id: moneyItem.id });
 
-    if (claimed && dates.length) {
+    if (claimed) {
       await tx.insert(financeEntry).values(
         dates.map((date) => ({
           userId: item.userId,
@@ -154,10 +143,6 @@ export async function updateMoneyItem(
   const thisMonth = monthOf(today);
   const linked = eq(financeEntry.moneyItemId, item.id);
   const future = and(linked, gt(financeEntry.date, today));
-  /** Future copies to replace; ones already settled early are kept. */
-  const replaceable = item.expected
-    ? and(future, eq(financeEntry.expected, true))
-    : future;
 
   const updated = await db.transaction(async (tx) => {
     let [row] = await tx
@@ -218,7 +203,7 @@ export async function updateMoneyItem(
         .where(linked);
       fillFrom = after.startDate;
     } else if (rescheduled || (row.paused && !item.paused)) {
-      await tx.delete(financeEntry).where(replaceable);
+      await tx.delete(financeEntry).where(future);
       fillFrom = today;
     } else if (!row.paused && item.paused) {
       fillFrom = later(filledUntil(item) ?? today, today);
