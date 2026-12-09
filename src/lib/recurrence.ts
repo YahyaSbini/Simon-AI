@@ -22,8 +22,8 @@ export type Schedule = {
   endsAfter: number | null;
 };
 
-/** Saturday-first, matching the user's week. */
-export const weekOrder = [6, 7, 1, 2, 3, 4, 5];
+/** Monday-first (ISO), matching the user's week. */
+export const weekOrder = [1, 2, 3, 4, 5, 6, 7];
 export const weekdayShort: Record<number, string> = {
   1: "Mon",
   2: "Tue",
@@ -64,17 +64,17 @@ function* candidates(schedule: Schedule): Generator<string> {
   }
 
   if (schedule.unit === "week") {
-    const sinceSaturday = (weekdayOf(startDate) + 1) % 7;
-    const saturday = start - sinceSaturday;
+    const sinceMonday = weekdayOf(startDate) - 1;
+    const monday = start - sinceMonday;
     const days = schedule.weekdays.length
       ? schedule.weekdays
       : [weekdayOf(startDate)];
-    const offsets = [...new Set(days.map((day) => (day + 1) % 7))].sort(
+    const offsets = [...new Set(days.map((day) => day - 1))].sort(
       (a, b) => a - b,
     );
     for (let week = 0; ; week += step) {
       for (const offset of offsets) {
-        const n = saturday + week * 7 + offset;
+        const n = monday + week * 7 + offset;
         if (n >= start) yield fromDays(n);
       }
     }
@@ -147,7 +147,7 @@ function longDate(key: string): string {
   );
 }
 
-/** "Every 2 weeks on Sat, Mon, from 1 Dec 2026, 6 times" */
+/** "Every 2 weeks on Mon, Sat, from 1 Dec 2026, 6 times" */
 export function describeSchedule(schedule: Schedule): string {
   if (!schedule.repeats) return `Once, on ${longDate(schedule.startDate)}`;
   const { unit, interval } = schedule;

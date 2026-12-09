@@ -69,7 +69,7 @@ import {
 const instructions = `Simon is Yahya's personal planner: tasks, lists, routines, My Day, time blocks and finance.
 Conventions:
 - Dates are YYYY-MM-DD, months are YYYY-MM, times are HH:MM (24h). Leave out "date" to mean today in the user's time zone.
-- Weekdays are ISO numbers: 1 = Monday ... 6 = Saturday, 7 = Sunday. The user's week starts on Saturday.
+- Weekdays are ISO numbers: 1 = Monday ... 6 = Saturday, 7 = Sunday. The user's week starts on Monday.
 - Money is AED only, in integer cents: 150 AED = 15000.
 - Task and routine "type": "independent" stands alone, "dependent" needs a parentTaskId/parentRoutineId, "hybrid" may have one. activityId links it to an activity.
 - Finance: Expected In/Out items (money items) are recurring templates that create real entries on their schedule (every N days, weeks, months or years; weekly on chosen ISO weekdays; monthly on day, 31 = last day; yearly on the start date), up to 12 months ahead. With expected = true their entries are added as expected. Paused items add nothing new. Entries in categories with a saving role show on the Savings page. Budget items are planning only and never create entries. Entries with expected = true are not counted as received or paid yet.
