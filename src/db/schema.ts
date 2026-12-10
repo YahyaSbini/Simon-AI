@@ -348,6 +348,13 @@ export const dayBlock = pgTable(
     weekdays: integer("weekdays").array().notNull(),
     /** Monday `YYYY-MM-DD` for a single-week block, or `null` when it repeats every week. */
     weekStart: text("week_start"),
+    /** Inclusive last `YYYY-MM-DD` a repeating block applies; `null` means no end. */
+    endDate: text("end_date"),
+    /** Specific `YYYY-MM-DD` dates skipped for a repeating block. */
+    excludedDates: text("excluded_dates")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     /** Local time as HH:MM; `end` before `start` means the block runs overnight. */
     start: text("start").notNull(),
     end: text("end").notNull(),

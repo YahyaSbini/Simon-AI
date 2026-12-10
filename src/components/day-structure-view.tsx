@@ -65,6 +65,19 @@ type Draft = {
   activityId: string | null;
 };
 
+type BlockPatch = Partial<Draft> & {
+  endDate?: string | null;
+  excludedDates?: string[];
+};
+
+type DeleteScope = "this" | "following" | "all";
+type DeletePrompt = {
+  block: DayBlockItem;
+  day: number;
+  date: string;
+  closeComposer?: boolean;
+};
+
 const presets = {
   weekdays: [1, 2, 3, 4, 5],
   weekend: [6, 7],
@@ -177,6 +190,8 @@ export function DayStructureView({
   const [loadingWeek, setLoadingWeek] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [composer, setComposer] = useState<Composer | null>(null);
+  const [deletePrompt, setDeletePrompt] = useState<DeletePrompt | null>(null);
+  const [deleteScope, setDeleteScope] = useState<DeleteScope>("this");
   const [copying, setCopying] = useState(false);
   const [saving, setSaving] = useState(false);
   const latest = useRef(blocks);
@@ -281,15 +296,21 @@ export function DayStructureView({
     return true;
   }
 
-  async function updateBlock(id: string, patch: Partial<Draft>) {
+  async function updateBlock(id: string, patch: BlockPatch) {
     const previous = latest.current.find((block) => block.id === id);
     const source = activities.find((item) => item.id === patch.activityId);
     const linked = source
       ? { label: source.name, emoji: source.emoji, color: source.color }
       : {};
+    const resetRecurrence =
+      typeof patch.weekStart === "string"
+        ? { endDate: null, excludedDates: [] }
+        : {};
     setBlocks((current) =>
       current.map((block) =>
-        block.id === id ? { ...block, ...patch, ...linked } : block,
+        block.id === id
+          ? { ...block, ...patch, ...resetRecurrence, ...linked }
+          : block,
       ),
     );
 
@@ -308,19 +329,18 @@ export function DayStructureView({
       }
       return false;
     }
+
+    const { block } = (await response.json()) as { block: DayBlockItem };
+    setBlocks((current) =>
+      current.map((item) => (item.id === id ? block : item)),
+    );
     return true;
   }
 
-  /** Take `block` off `from`; delete it once no days are left. */
-  async function removeBlock(block: DayBlockItem, from: number) {
-    const remaining = block.weekdays.filter((value) => value !== from);
-    if (remaining.length) {
-      return updateBlock(block.id, { weekdays: remaining });
-    }
-
+  async function deleteBlockRecord(id: string) {
     const previous = latest.current;
-    setBlocks((current) => current.filter((item) => item.id !== block.id));
-    const response = await fetch(`/api/day-blocks/${block.id}`, {
+    setBlocks((current) => current.filter((item) => item.id !== id));
+    const response = await fetch(`/api/day-blocks/${id}`, {
       method: "DELETE",
     });
     if (!response.ok) {
@@ -331,21 +351,148 @@ export function DayStructureView({
     return true;
   }
 
+  async function applyDelete(
+    block: DayBlockItem,
+    targetDay: number,
+    targetDate: string,
+    scope: DeleteScope,
+  ) {
+    if (scope === "all") {
+      return deleteBlockRecord(block.id);
+    }
+
+    if (block.weekStart === null) {
+      if (scope === "this") {
+        const excludedDates = [
+          ...new Set([...block.excludedDates, targetDate]),
+        ].sort();
+        return updateBlock(block.id, { excludedDates });
+      }
+      return updateBlock(block.id, {
+        endDate: shiftDateKey(targetDate, -1),
+      });
+    }
+
+    if (scope === "this") {
+      const remaining = block.weekdays.filter((value) => value !== targetDay);
+      return remaining.length
+        ? updateBlock(block.id, { weekdays: remaining })
+        : deleteBlockRecord(block.id);
+    }
+
+    const earlier = block.weekdays.filter((value) => value < targetDay);
+    return earlier.length
+      ? updateBlock(block.id, { weekdays: earlier })
+      : deleteBlockRecord(block.id);
+  }
+
+  function requestDelete(
+    block: DayBlockItem,
+    targetDay: number,
+    targetDate: string,
+    closeComposer = false,
+  ) {
+    const isMulti = block.weekStart === null || block.weekdays.length > 1;
+    if (!isMulti) {
+      void deleteBlockRecord(block.id).then((ok) => {
+        if (ok && closeComposer) setComposer(null);
+      });
+      return;
+    }
+    setDeleteScope("this");
+    setDeletePrompt({
+      block,
+      day: targetDay,
+      date: targetDate,
+      closeComposer,
+    });
+  }
+
   async function copyTo(targets: number[]) {
     setSaving(true);
+    const dateOfDay = new Map(
+      weekState.dates.map((date) => [isoWeekday(date), date]),
+    );
     const weekOfDay = new Map(
       weekState.dates.map((date) => [isoWeekday(date), mondayOf(date)]),
     );
     const operations: Promise<boolean>[] = [];
     let skippedUnlinked = 0;
 
-    for (const block of visible) {
-      if (block.weekStart === null) {
+    function copyIntoWeek(
+      block: DayBlockItem,
+      targetWeek: string,
+      groupTargets: number[],
+    ) {
+      if (!block.activityId) {
+        skippedUnlinked += 1;
+        return;
+      }
+      const existing = latest.current.find(
+        (candidate) =>
+          candidate.weekStart === targetWeek &&
+          candidate.start === block.start &&
+          candidate.end === block.end &&
+          candidate.activityId === block.activityId,
+      );
+      if (existing) {
         operations.push(
-          updateBlock(block.id, {
-            weekdays: [...new Set([...block.weekdays, ...targets])].sort(),
+          updateBlock(existing.id, {
+            weekdays: [...new Set([...existing.weekdays, ...groupTargets])].sort(),
           }),
         );
+      } else {
+        operations.push(
+          createBlock({
+            weekdays: [...new Set(groupTargets)].sort(),
+            weekStart: targetWeek,
+            start: block.start,
+            end: block.end,
+            activityId: block.activityId,
+          }),
+        );
+      }
+    }
+
+    for (const block of visible) {
+      if (block.weekStart === null) {
+        const inRange: number[] = [];
+        const pastEndByWeek = new Map<string, number[]>();
+
+        for (const target of targets) {
+          const targetDate = dateOfDay.get(target);
+          if (block.endDate && targetDate && targetDate > block.endDate) {
+            const targetWeek = mondayOf(targetDate);
+            const list = pastEndByWeek.get(targetWeek) ?? [];
+            list.push(target);
+            pastEndByWeek.set(targetWeek, list);
+          } else {
+            inRange.push(target);
+          }
+        }
+
+        if (inRange.length) {
+          const inRangeDates = new Set(
+            inRange
+              .map((target) => dateOfDay.get(target))
+              .filter((value): value is string => Boolean(value)),
+          );
+          const excludedDates = block.excludedDates.filter(
+            (date) => !inRangeDates.has(date),
+          );
+          operations.push(
+            updateBlock(block.id, {
+              weekdays: [...new Set([...block.weekdays, ...inRange])].sort(),
+              ...(excludedDates.length !== block.excludedDates.length
+                ? { excludedDates }
+                : {}),
+            }),
+          );
+        }
+
+        for (const [targetWeek, groupTargets] of pastEndByWeek) {
+          copyIntoWeek(block, targetWeek, groupTargets);
+        }
         continue;
       }
 
@@ -366,35 +513,8 @@ export function DayStructureView({
               ].sort(),
             }),
           );
-        } else if (block.activityId) {
-          const existing = latest.current.find(
-            (candidate) =>
-              candidate.weekStart === targetWeek &&
-              candidate.start === block.start &&
-              candidate.end === block.end &&
-              candidate.activityId === block.activityId,
-          );
-          if (existing) {
-            operations.push(
-              updateBlock(existing.id, {
-                weekdays: [
-                  ...new Set([...existing.weekdays, ...groupTargets]),
-                ].sort(),
-              }),
-            );
-          } else {
-            operations.push(
-              createBlock({
-                weekdays: [...new Set(groupTargets)].sort(),
-                weekStart: targetWeek,
-                start: block.start,
-                end: block.end,
-                activityId: block.activityId,
-              }),
-            );
-          }
         } else {
-          skippedUnlinked += 1;
+          copyIntoWeek(block, targetWeek, groupTargets);
         }
       }
     }
@@ -559,7 +679,9 @@ export function DayStructureView({
                         size="icon-sm"
                         className="hover:text-destructive"
                         aria-label={`Remove ${titleOf(slot.block)}`}
-                        onClick={() => removeBlock(slot.block, day)}
+                        onClick={() =>
+                          requestDelete(slot.block, day, selectedDate)
+                        }
                       >
                         <Trash2 />
                       </Button>
@@ -771,22 +893,91 @@ export function DayStructureView({
                     variant="ghost"
                     size="sm"
                     className="hover:text-destructive text-muted-foreground"
-                    onClick={async () => {
-                      const ok = await removeBlock(
+                    onClick={() =>
+                      requestDelete(
                         composer.block,
                         composer.day,
-                      );
-                      if (ok) setComposer(null);
-                    }}
+                        composer.date,
+                        true,
+                      )
+                    }
                   >
                     <Trash2 data-icon="inline-start" />
-                    {composer.block.weekdays.length > 1
-                      ? `Remove from ${dayName(composer.day)}`
-                      : "Delete"}
+                    Delete
                   </Button>
                 )
               }
             />
+          </DialogContent>
+        )}
+      </Dialog>
+
+      <Dialog
+        open={deletePrompt !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletePrompt(null);
+        }}
+      >
+        {deletePrompt && (
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Delete recurring event</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-3 py-1">
+              {(
+                [
+                  { value: "this", label: "This event" },
+                  { value: "following", label: "This and following events" },
+                  { value: "all", label: "All events" },
+                ] as const
+              ).map((option) => (
+                <label
+                  key={option.value}
+                  className="flex cursor-pointer items-center gap-3 text-sm select-none"
+                >
+                  <input
+                    type="radio"
+                    name="delete-block-scope"
+                    value={option.value}
+                    checked={deleteScope === option.value}
+                    onChange={() => setDeleteScope(option.value)}
+                    className="accent-primary h-4 w-4 cursor-pointer"
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setDeletePrompt(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={saving}
+                onClick={async () => {
+                  setSaving(true);
+                  const ok = await applyDelete(
+                    deletePrompt.block,
+                    deletePrompt.day,
+                    deletePrompt.date,
+                    deleteScope,
+                  );
+                  setSaving(false);
+                  if (ok) {
+                    if (deletePrompt.closeComposer) setComposer(null);
+                    setDeletePrompt(null);
+                  }
+                }}
+              >
+                OK
+              </Button>
+            </div>
           </DialogContent>
         )}
       </Dialog>

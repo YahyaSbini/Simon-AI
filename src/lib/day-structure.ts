@@ -59,7 +59,11 @@ export function blocksOn(
     .filter(
       (block) =>
         block.weekdays.includes(weekday) &&
-        (week === null || block.weekStart === null || block.weekStart === week),
+        (week === null ||
+          block.weekStart === null ||
+          block.weekStart === week) &&
+        (!date || !block.endDate || date <= block.endDate) &&
+        (!date || !block.excludedDates.includes(date)),
     )
     .sort(
       (a, b) =>

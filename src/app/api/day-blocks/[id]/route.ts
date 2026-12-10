@@ -40,9 +40,13 @@ export async function PATCH(request: Request, { params }: RouteContext) {
   }
 
   const { id } = await params;
+  const resetRecurrence =
+    typeof times.weekStart === "string"
+      ? { endDate: null, excludedDates: [] }
+      : {};
   const [updated] = await db
     .update(dayBlock)
-    .set({ ...times, ...linked, updatedAt: new Date() })
+    .set({ ...times, ...resetRecurrence, ...linked, updatedAt: new Date() })
     .where(and(eq(dayBlock.id, id), eq(dayBlock.userId, userId)))
     .returning();
 

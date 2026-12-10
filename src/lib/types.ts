@@ -11,6 +11,10 @@ export type DayBlockItem = {
   weekdays: number[];
   /** Monday `YYYY-MM-DD` for a single-week block, or `null` when it repeats every week. */
   weekStart: string | null;
+  /** Inclusive last `YYYY-MM-DD` a repeating block applies; `null` means no end. */
+  endDate: string | null;
+  /** Specific `YYYY-MM-DD` dates skipped for a repeating block. */
+  excludedDates: string[];
   start: string;
   end: string;
   label: string;
