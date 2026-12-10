@@ -32,8 +32,10 @@ try {
       ) as exists
     `;
     if (!hasWeekStart) {
-      await sql`alter table day_block add column week_start text`;
-      await sql`update day_block set week_start = '2026-12-07'`;
+      await sql.begin(async (tx) => {
+        await tx`alter table day_block add column week_start text`;
+        await tx`update day_block set week_start = '2026-12-07'`;
+      });
     }
   }
 } finally {
