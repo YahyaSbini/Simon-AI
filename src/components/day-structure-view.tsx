@@ -333,13 +333,53 @@ export function DayStructureView({
 
   async function copyTo(targets: number[]) {
     setSaving(true);
-    const results = await Promise.all(
-      visible.map((block) =>
-        updateBlock(block.id, {
-          weekdays: [...new Set([...block.weekdays, ...targets])].sort(),
-        }),
-      ),
+    const weekOfDay = new Map(
+      weekState.dates.map((date) => [isoWeekday(date), mondayOf(date)]),
     );
+    const operations: Promise<boolean>[] = [];
+
+    for (const block of visible) {
+      if (block.weekStart === null) {
+        operations.push(
+          updateBlock(block.id, {
+            weekdays: [...new Set([...block.weekdays, ...targets])].sort(),
+          }),
+        );
+        continue;
+      }
+
+      const byWeek = new Map<string, number[]>();
+      for (const target of targets) {
+        const targetWeek = weekOfDay.get(target) ?? block.weekStart;
+        const list = byWeek.get(targetWeek) ?? [];
+        list.push(target);
+        byWeek.set(targetWeek, list);
+      }
+
+      for (const [targetWeek, groupTargets] of byWeek) {
+        if (targetWeek === block.weekStart) {
+          operations.push(
+            updateBlock(block.id, {
+              weekdays: [
+                ...new Set([...block.weekdays, ...groupTargets]),
+              ].sort(),
+            }),
+          );
+        } else if (block.activityId) {
+          operations.push(
+            createBlock({
+              weekdays: [...new Set(groupTargets)].sort(),
+              weekStart: targetWeek,
+              start: block.start,
+              end: block.end,
+              activityId: block.activityId,
+            }),
+          );
+        }
+      }
+    }
+
+    const results = await Promise.all(operations);
     setSaving(false);
     setCopying(false);
     if (results.every(Boolean)) {
