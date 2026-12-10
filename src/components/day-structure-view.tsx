@@ -337,6 +337,7 @@ export function DayStructureView({
       weekState.dates.map((date) => [isoWeekday(date), mondayOf(date)]),
     );
     const operations: Promise<boolean>[] = [];
+    let skippedUnlinked = 0;
 
     for (const block of visible) {
       if (block.weekStart === null) {
@@ -366,15 +367,34 @@ export function DayStructureView({
             }),
           );
         } else if (block.activityId) {
-          operations.push(
-            createBlock({
-              weekdays: [...new Set(groupTargets)].sort(),
-              weekStart: targetWeek,
-              start: block.start,
-              end: block.end,
-              activityId: block.activityId,
-            }),
+          const existing = latest.current.find(
+            (candidate) =>
+              candidate.weekStart === targetWeek &&
+              candidate.start === block.start &&
+              candidate.end === block.end &&
+              candidate.activityId === block.activityId,
           );
+          if (existing) {
+            operations.push(
+              updateBlock(existing.id, {
+                weekdays: [
+                  ...new Set([...existing.weekdays, ...groupTargets]),
+                ].sort(),
+              }),
+            );
+          } else {
+            operations.push(
+              createBlock({
+                weekdays: [...new Set(groupTargets)].sort(),
+                weekStart: targetWeek,
+                start: block.start,
+                end: block.end,
+                activityId: block.activityId,
+              }),
+            );
+          }
+        } else {
+          skippedUnlinked += 1;
         }
       }
     }
@@ -382,7 +402,9 @@ export function DayStructureView({
     const results = await Promise.all(operations);
     setSaving(false);
     setCopying(false);
-    if (results.every(Boolean)) {
+    if (results.length === 0 && skippedUnlinked > 0) {
+      toast.error("Link an activity before copying to another week.");
+    } else if (results.length > 0 && results.every(Boolean)) {
       toast.success(`Copied to ${shortDays(targets)}.`);
     }
   }
