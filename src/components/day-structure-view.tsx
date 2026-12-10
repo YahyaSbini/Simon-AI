@@ -100,6 +100,32 @@ function consecutiveDates(start: string): string[] {
   return Array.from({ length: 7 }, (_, index) => shiftDateKey(start, index));
 }
 
+/** Alternating Monday–Sunday ISO week parity (0 or 1). */
+function isoWeekParity(date: string): 0 | 1 {
+  const dayNumber = Math.floor(Date.parse(`${date}T00:00:00Z`) / 86_400_000);
+  // 1970-01-05 (day 4) was a Monday.
+  return (Math.floor((dayNumber - 4) / 7) & 1) as 0 | 1;
+}
+
+const weekTints = {
+  0: {
+    header:
+      "bg-sky-100/70 text-muted-foreground hover:bg-sky-100 dark:bg-sky-950/40 dark:hover:bg-sky-950/60",
+    headerActive:
+      "bg-sky-200/80 text-foreground font-medium dark:bg-sky-900/60",
+    cell: "bg-sky-50/90 dark:bg-sky-950/25",
+    cellActive: "bg-sky-100/70 dark:bg-sky-950/45",
+  },
+  1: {
+    header:
+      "bg-purple-100/70 text-muted-foreground hover:bg-purple-100 dark:bg-purple-950/40 dark:hover:bg-purple-950/60",
+    headerActive:
+      "bg-purple-200/80 text-foreground font-medium dark:bg-purple-900/60",
+    cell: "bg-purple-50/90 dark:bg-purple-950/25",
+    cellActive: "bg-purple-100/70 dark:bg-purple-950/45",
+  },
+} as const;
+
 function formatRange(dates: string[]): string {
   if (dates.length === 0) return "";
   const first = dates[0];
@@ -1179,6 +1205,7 @@ function WeekGrid({
       return {
         date,
         day,
+        tint: weekTints[isoWeekParity(date)],
         segments: layoutDay(blocksOn(blocks, day.value)),
         timed: assignLanes<PlacedEvent>(
           events
@@ -1263,7 +1290,7 @@ function WeekGrid({
     <div className="border-border bg-card overflow-x-auto rounded-md border">
       <div className="grid min-w-[46rem] grid-cols-[3.25rem_repeat(7,minmax(0,1fr))] select-none">
         <div className="bg-card border-border sticky left-0 z-30 border-b" />
-        {columns.map(({ date, day }) => {
+        {columns.map(({ date, day, tint }) => {
           const active = selected === day.value;
           const isToday = date === todayDate;
           return (
@@ -1275,9 +1302,7 @@ function WeekGrid({
               onClick={() => onSelectDay(day.value)}
               className={cn(
                 "border-border focus-visible:ring-ring flex h-10 items-center justify-center gap-1.5 border-b border-l text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset",
-                active
-                  ? "bg-muted text-foreground font-medium"
-                  : "text-muted-foreground hover:bg-muted/50",
+                active ? tint.headerActive : tint.header,
               )}
             >
               <span className="sm:hidden">{day.short}</span>
@@ -1301,10 +1326,13 @@ function WeekGrid({
             <div className="bg-card border-border text-muted-foreground sticky left-0 z-30 flex items-start justify-end border-b px-2 py-1.5 text-[11px]">
               All day
             </div>
-            {columns.map(({ day, allDay }) => (
+            {columns.map(({ date, day, tint, allDay }) => (
               <div
-                key={day.value}
-                className="border-border flex min-w-0 flex-col gap-0.5 border-b border-l p-0.5"
+                key={date}
+                className={cn(
+                  "border-border flex min-w-0 flex-col gap-0.5 border-b border-l p-0.5",
+                  selected === day.value ? tint.cellActive : tint.cell,
+                )}
               >
                 {allDay.map((event) => (
                   <EventChip key={event.key} event={event} />
@@ -1332,12 +1360,12 @@ function WeekGrid({
           </div>
         </div>
 
-        {columns.map(({ day, segments, timed }) => (
+        {columns.map(({ date, day, tint, segments, timed }) => (
           <div
-            key={day.value}
+            key={date}
             className={cn(
               "border-border relative cursor-cell border-l transition-colors",
-              selected === day.value && "bg-muted/40",
+              selected === day.value ? tint.cellActive : tint.cell,
             )}
             style={{
               height: dayHeight,
