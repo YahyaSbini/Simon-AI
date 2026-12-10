@@ -302,9 +302,15 @@ export function DayStructureView({
     const linked = source
       ? { label: source.name, emoji: source.emoji, color: source.color }
       : {};
+    const resetRecurrence =
+      typeof patch.weekStart === "string"
+        ? { endDate: null, excludedDates: [] }
+        : {};
     setBlocks((current) =>
       current.map((block) =>
-        block.id === id ? { ...block, ...patch, ...linked } : block,
+        block.id === id
+          ? { ...block, ...patch, ...resetRecurrence, ...linked }
+          : block,
       ),
     );
 
@@ -323,6 +329,11 @@ export function DayStructureView({
       }
       return false;
     }
+
+    const { block } = (await response.json()) as { block: DayBlockItem };
+    setBlocks((current) =>
+      current.map((item) => (item.id === id ? block : item)),
+    );
     return true;
   }
 
