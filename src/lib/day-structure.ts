@@ -62,8 +62,10 @@ export function blocksOn(
         (week === null ||
           block.weekStart === null ||
           block.weekStart === week) &&
-        (!date || !block.endDate || date <= block.endDate) &&
-        (!date || !block.excludedDates.includes(date)),
+        (block.weekStart !== null ||
+          !date ||
+          ((!block.endDate || date <= block.endDate) &&
+            !block.excludedDates.includes(date))),
     )
     .sort(
       (a, b) =>
