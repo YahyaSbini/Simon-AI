@@ -65,6 +65,19 @@ type Draft = {
   activityId: string | null;
 };
 
+type BlockPatch = Partial<Draft> & {
+  endDate?: string | null;
+  excludedDates?: string[];
+};
+
+type DeleteScope = "this" | "following" | "all";
+type DeletePrompt = {
+  block: DayBlockItem;
+  day: number;
+  date: string;
+  closeComposer?: boolean;
+};
+
 const presets = {
   weekdays: [1, 2, 3, 4, 5],
   weekend: [6, 7],
@@ -177,6 +190,8 @@ export function DayStructureView({
   const [loadingWeek, setLoadingWeek] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [composer, setComposer] = useState<Composer | null>(null);
+  const [deletePrompt, setDeletePrompt] = useState<DeletePrompt | null>(null);
+  const [deleteScope, setDeleteScope] = useState<DeleteScope>("this");
   const [copying, setCopying] = useState(false);
   const [saving, setSaving] = useState(false);
   const latest = useRef(blocks);
@@ -281,7 +296,7 @@ export function DayStructureView({
     return true;
   }
 
-  async function updateBlock(id: string, patch: Partial<Draft>) {
+  async function updateBlock(id: string, patch: BlockPatch) {
     const previous = latest.current.find((block) => block.id === id);
     const source = activities.find((item) => item.id === patch.activityId);
     const linked = source
@@ -311,16 +326,10 @@ export function DayStructureView({
     return true;
   }
 
-  /** Take `block` off `from`; delete it once no days are left. */
-  async function removeBlock(block: DayBlockItem, from: number) {
-    const remaining = block.weekdays.filter((value) => value !== from);
-    if (remaining.length) {
-      return updateBlock(block.id, { weekdays: remaining });
-    }
-
+  async function deleteBlockRecord(id: string) {
     const previous = latest.current;
-    setBlocks((current) => current.filter((item) => item.id !== block.id));
-    const response = await fetch(`/api/day-blocks/${block.id}`, {
+    setBlocks((current) => current.filter((item) => item.id !== id));
+    const response = await fetch(`/api/day-blocks/${id}`, {
       method: "DELETE",
     });
     if (!response.ok) {
@@ -329,6 +338,63 @@ export function DayStructureView({
       return false;
     }
     return true;
+  }
+
+  async function applyDelete(
+    block: DayBlockItem,
+    targetDay: number,
+    targetDate: string,
+    scope: DeleteScope,
+  ) {
+    if (scope === "all") {
+      return deleteBlockRecord(block.id);
+    }
+
+    if (block.weekStart === null) {
+      if (scope === "this") {
+        const excludedDates = [
+          ...new Set([...block.excludedDates, targetDate]),
+        ].sort();
+        return updateBlock(block.id, { excludedDates });
+      }
+      return updateBlock(block.id, {
+        endDate: shiftDateKey(targetDate, -1),
+      });
+    }
+
+    if (scope === "this") {
+      const remaining = block.weekdays.filter((value) => value !== targetDay);
+      return remaining.length
+        ? updateBlock(block.id, { weekdays: remaining })
+        : deleteBlockRecord(block.id);
+    }
+
+    const earlier = block.weekdays.filter((value) => value < targetDay);
+    return earlier.length
+      ? updateBlock(block.id, { weekdays: earlier })
+      : deleteBlockRecord(block.id);
+  }
+
+  function requestDelete(
+    block: DayBlockItem,
+    targetDay: number,
+    targetDate: string,
+    closeComposer = false,
+  ) {
+    const isMulti = block.weekStart === null || block.weekdays.length > 1;
+    if (!isMulti) {
+      void deleteBlockRecord(block.id).then((ok) => {
+        if (ok && closeComposer) setComposer(null);
+      });
+      return;
+    }
+    setDeleteScope("this");
+    setDeletePrompt({
+      block,
+      day: targetDay,
+      date: targetDate,
+      closeComposer,
+    });
   }
 
   async function copyTo(targets: number[]) {
@@ -559,7 +625,9 @@ export function DayStructureView({
                         size="icon-sm"
                         className="hover:text-destructive"
                         aria-label={`Remove ${titleOf(slot.block)}`}
-                        onClick={() => removeBlock(slot.block, day)}
+                        onClick={() =>
+                          requestDelete(slot.block, day, selectedDate)
+                        }
                       >
                         <Trash2 />
                       </Button>
@@ -771,22 +839,91 @@ export function DayStructureView({
                     variant="ghost"
                     size="sm"
                     className="hover:text-destructive text-muted-foreground"
-                    onClick={async () => {
-                      const ok = await removeBlock(
+                    onClick={() =>
+                      requestDelete(
                         composer.block,
                         composer.day,
-                      );
-                      if (ok) setComposer(null);
-                    }}
+                        composer.date,
+                        true,
+                      )
+                    }
                   >
                     <Trash2 data-icon="inline-start" />
-                    {composer.block.weekdays.length > 1
-                      ? `Remove from ${dayName(composer.day)}`
-                      : "Delete"}
+                    Delete
                   </Button>
                 )
               }
             />
+          </DialogContent>
+        )}
+      </Dialog>
+
+      <Dialog
+        open={deletePrompt !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletePrompt(null);
+        }}
+      >
+        {deletePrompt && (
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Delete recurring event</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-3 py-1">
+              {(
+                [
+                  { value: "this", label: "This event" },
+                  { value: "following", label: "This and following events" },
+                  { value: "all", label: "All events" },
+                ] as const
+              ).map((option) => (
+                <label
+                  key={option.value}
+                  className="flex cursor-pointer items-center gap-3 text-sm select-none"
+                >
+                  <input
+                    type="radio"
+                    name="delete-block-scope"
+                    value={option.value}
+                    checked={deleteScope === option.value}
+                    onChange={() => setDeleteScope(option.value)}
+                    className="accent-primary h-4 w-4 cursor-pointer"
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setDeletePrompt(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={saving}
+                onClick={async () => {
+                  setSaving(true);
+                  const ok = await applyDelete(
+                    deletePrompt.block,
+                    deletePrompt.day,
+                    deletePrompt.date,
+                    deleteScope,
+                  );
+                  setSaving(false);
+                  if (ok) {
+                    if (deletePrompt.closeComposer) setComposer(null);
+                    setDeletePrompt(null);
+                  }
+                }}
+              >
+                OK
+              </Button>
+            </div>
           </DialogContent>
         )}
       </Dialog>

@@ -361,6 +361,8 @@ export function serializeDayBlock(row: DayBlock): DayBlockItem {
     id: row.id,
     weekdays: row.weekdays,
     weekStart: row.weekStart,
+    endDate: row.endDate,
+    excludedDates: row.excludedDates,
     start: row.start,
     end: row.end,
     label: row.label,
