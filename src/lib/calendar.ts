@@ -4,6 +4,7 @@ import { currentKeyOwner } from "@/lib/key-scope";
 import { db } from "@/db";
 import { account, calendarEventCompletion } from "@/db/schema";
 import { auth, calendarScope, googleConfigured } from "@/lib/auth";
+import { isoWeekday } from "@/lib/day-structure";
 import { dayRangeIn } from "@/lib/timezone";
 import type {
   CalendarAgenda,
@@ -198,27 +199,23 @@ function localParts(
 }
 
 /**
- * Google events for the 7 days starting `today`, split per weekday column.
- * Columns before today's weekday show next week's date, so at local midnight
- * the day that ended rolls over to the same weekday next week.
+ * Google events for the 7 consecutive days starting `startDate`.
+ * `dates` is in chronological order (`startDate` … `startDate + 6`).
  */
 export async function getCalendarWeek(
   userId: string,
-  today: string,
+  startDate: string,
   timeZone: string,
 ): Promise<CalendarWeek> {
-  const offset = new Date(`${today}T00:00:00Z`).getUTCDay();
-  const monday = shiftDate(today, -((offset + 6) % 7));
-  const dates = Array.from({ length: 7 }, (_, index) => {
-    const date = shiftDate(monday, index);
-    return date < today ? shiftDate(date, 7) : date;
-  });
-  const weekdayOf = new Map(dates.map((date, index) => [date, index + 1]));
+  const dates = Array.from({ length: 7 }, (_, index) =>
+    shiftDate(startDate, index),
+  );
+  const weekdayOf = new Map(dates.map((date) => [date, isoWeekday(date)]));
 
   const result = await fetchGoogleEvents(
     userId,
-    dayRangeIn(today, timeZone).start,
-    dayRangeIn(shiftDate(today, 6), timeZone).end,
+    dayRangeIn(startDate, timeZone).start,
+    dayRangeIn(shiftDate(startDate, 6), timeZone).end,
     timeZone,
     250,
   );
