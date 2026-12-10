@@ -24,7 +24,7 @@ export default async function HomePage() {
     getDayBlocks(session.user.id),
     summarizeMoney(session.user.id, date),
   ]);
-  const todayBlocks = blocksOn(blocks, isoWeekday(date)).length;
+  const todayBlocks = blocksOn(blocks, isoWeekday(date), date).length;
 
   const openRoutines = routines.filter((item) => !item.completed).length;
   const firstName = session.user.name?.split(" ")[0];

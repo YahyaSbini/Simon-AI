@@ -16,6 +16,13 @@ export function isoWeekday(date: string): number {
   return day === 0 ? 7 : day;
 }
 
+/** Monday `YYYY-MM-DD` of the ISO week containing `date`. */
+export function mondayOf(date: string): string {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() - (isoWeekday(date) - 1));
+  return value.toISOString().slice(0, 10);
+}
+
 export function toMinutes(time: string): number {
   const [hours, minutes] = time.split(":").map(Number);
   return hours * 60 + minutes;
@@ -41,13 +48,19 @@ export function formatDuration(minutes: number): string {
   return rest ? `${hours}h ${rest}m` : `${hours}h`;
 }
 
-/** Blocks that apply to a weekday, in start-time order. */
+/** Blocks that apply to a weekday (and optional `YYYY-MM-DD` date's week), in start-time order. */
 export function blocksOn(
   blocks: DayBlockItem[],
   weekday: number,
+  date?: string,
 ): DayBlockItem[] {
+  const week = date ? mondayOf(date) : null;
   return blocks
-    .filter((block) => block.weekdays.includes(weekday))
+    .filter(
+      (block) =>
+        block.weekdays.includes(weekday) &&
+        (week === null || block.weekStart === null || block.weekStart === week),
+    )
     .sort(
       (a, b) =>
         toMinutes(a.start) - toMinutes(b.start) ||

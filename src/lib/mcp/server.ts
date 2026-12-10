@@ -453,7 +453,8 @@ export function createSimonServer(owner: ApiKeyOwner): McpServer {
   server.registerTool(
     "create_day_block",
     {
-      description: "Add a weekly time block (start/end HH:MM) on the given weekdays.",
+      description:
+        "Add a time block (start/end HH:MM) on the given weekdays. Pass weekStart (Monday YYYY-MM-DD) for a single week, or null/omit to repeat weekly.",
       inputSchema: dayBlockInput.shape,
     },
     (body) => callRoute(dayBlocksRoute.POST, { method: "POST", body }),

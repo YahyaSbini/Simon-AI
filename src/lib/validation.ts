@@ -82,6 +82,11 @@ export const dayBlockColors = [
 
 const dayBlockFields = z.object({
   weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7),
+  weekStart: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
   start: z.string().regex(/^\d{2}:\d{2}$/),
   end: z.string().regex(/^\d{2}:\d{2}$/),
   activityId: z.string().uuid(),

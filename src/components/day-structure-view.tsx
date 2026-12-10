@@ -19,6 +19,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -39,6 +40,7 @@ import {
   formatDuration,
   fromMinutes,
   isoWeekday,
+  mondayOf,
   slotsFor,
   toMinutes,
   weekdays,
@@ -57,6 +59,7 @@ function titleOf(block: Pick<DayBlockItem, "emoji" | "label">): string {
 
 type Draft = {
   weekdays: number[];
+  weekStart: string | null;
   start: string;
   end: string;
   activityId: string | null;
@@ -146,11 +149,11 @@ function formatRange(dates: string[]): string {
   return `${fmt(first, !sameYear)} – ${fmt(last, !sameYear)}`;
 }
 
-type Range = { day: number; from: number; to: number };
+type Range = { day: number; date: string; from: number; to: number };
 
 type Composer =
   | { mode: "new"; range: Range }
-  | { mode: "edit"; block: DayBlockItem; day: number };
+  | { mode: "edit"; block: DayBlockItem; day: number; date: string };
 
 export function DayStructureView({
   initialBlocks,
@@ -243,7 +246,13 @@ export function DayStructureView({
     }
   }
 
-  const visible = useMemo(() => blocksOn(blocks, day), [blocks, day]);
+  const selectedDate =
+    weekState.dates.find((date) => isoWeekday(date) === day) ?? todayDate;
+  const selectedWeekStart = mondayOf(selectedDate);
+  const visible = useMemo(
+    () => blocksOn(blocks, day, selectedDate),
+    [blocks, day, selectedDate],
+  );
   const slots = useMemo(() => slotsFor(visible), [visible]);
   const planned = visible.reduce((sum, block) => sum + durationOf(block), 0);
 
@@ -324,16 +333,78 @@ export function DayStructureView({
 
   async function copyTo(targets: number[]) {
     setSaving(true);
-    const results = await Promise.all(
-      visible.map((block) =>
-        updateBlock(block.id, {
-          weekdays: [...new Set([...block.weekdays, ...targets])].sort(),
-        }),
-      ),
+    const weekOfDay = new Map(
+      weekState.dates.map((date) => [isoWeekday(date), mondayOf(date)]),
     );
+    const operations: Promise<boolean>[] = [];
+    let skippedUnlinked = 0;
+
+    for (const block of visible) {
+      if (block.weekStart === null) {
+        operations.push(
+          updateBlock(block.id, {
+            weekdays: [...new Set([...block.weekdays, ...targets])].sort(),
+          }),
+        );
+        continue;
+      }
+
+      const byWeek = new Map<string, number[]>();
+      for (const target of targets) {
+        const targetWeek = weekOfDay.get(target) ?? block.weekStart;
+        const list = byWeek.get(targetWeek) ?? [];
+        list.push(target);
+        byWeek.set(targetWeek, list);
+      }
+
+      for (const [targetWeek, groupTargets] of byWeek) {
+        if (targetWeek === block.weekStart) {
+          operations.push(
+            updateBlock(block.id, {
+              weekdays: [
+                ...new Set([...block.weekdays, ...groupTargets]),
+              ].sort(),
+            }),
+          );
+        } else if (block.activityId) {
+          const existing = latest.current.find(
+            (candidate) =>
+              candidate.weekStart === targetWeek &&
+              candidate.start === block.start &&
+              candidate.end === block.end &&
+              candidate.activityId === block.activityId,
+          );
+          if (existing) {
+            operations.push(
+              updateBlock(existing.id, {
+                weekdays: [
+                  ...new Set([...existing.weekdays, ...groupTargets]),
+                ].sort(),
+              }),
+            );
+          } else {
+            operations.push(
+              createBlock({
+                weekdays: [...new Set(groupTargets)].sort(),
+                weekStart: targetWeek,
+                start: block.start,
+                end: block.end,
+                activityId: block.activityId,
+              }),
+            );
+          }
+        } else {
+          skippedUnlinked += 1;
+        }
+      }
+    }
+
+    const results = await Promise.all(operations);
     setSaving(false);
     setCopying(false);
-    if (results.every(Boolean)) {
+    if (results.length === 0 && skippedUnlinked > 0) {
+      toast.error("Link an activity before copying to another week.");
+    } else if (results.length > 0 && results.every(Boolean)) {
       toast.success(`Copied to ${shortDays(targets)}.`);
     }
   }
@@ -419,6 +490,7 @@ export function DayStructureView({
                       alsoDuring={alsoDuring}
                       current={slot.block}
                       initial={draftOf(slot.block)}
+                      defaultWeekStart={selectedWeekStart}
                       submitLabel="Save"
                       compact
                       autoFocus
@@ -447,9 +519,19 @@ export function DayStructureView({
                       <span className="block truncate text-[15px]">
                         {titleOf(slot.block)}
                       </span>
-                      {slot.block.weekdays.length > 1 && (
+                      {(slot.block.weekdays.length > 1 ||
+                        slot.block.weekStart === null) && (
                         <span className="text-muted-foreground block text-xs">
-                          {daysLabel(slot.block.weekdays)}
+                          {[
+                            slot.block.weekdays.length > 1
+                              ? daysLabel(slot.block.weekdays)
+                              : null,
+                            slot.block.weekStart === null
+                              ? "Repeats weekly"
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
                         </span>
                       )}
                     </span>
@@ -490,15 +572,17 @@ export function DayStructureView({
 
           <div className="pt-2">
             <BlockForm
-              key={`${day}-${nextStart(visible)}`}
+              key={`${selectedDate}-${nextStart(visible)}`}
               activities={activities}
               alsoDuring={alsoDuring}
               initial={{
                 weekdays: [day],
+                weekStart: selectedWeekStart,
                 start: nextStart(visible),
                 end: nextEnd(visible),
                 activityId: null,
               }}
+              defaultWeekStart={selectedWeekStart}
               submitLabel="Add block"
               saving={saving}
               resetOnSubmit
@@ -606,9 +690,9 @@ export function DayStructureView({
             todayDate={todayDate}
             pending={composing}
             onSelectDay={selectDay}
-            onPickBlock={(value, block) => {
+            onPickBlock={(value, date, block) => {
               selectDay(value);
-              setComposer({ mode: "edit", block, day: value });
+              setComposer({ mode: "edit", block, day: value, date });
             }}
             onCreate={(range) => {
               selectDay(range.day);
@@ -656,11 +740,17 @@ export function DayStructureView({
                 composer.mode === "new"
                   ? {
                       weekdays: [composer.range.day],
+                      weekStart: mondayOf(composer.range.date),
                       start: fromMinutes(composer.range.from),
                       end: fromMinutes(composer.range.to),
                       activityId: null,
                     }
                   : draftOf(composer.block)
+              }
+              defaultWeekStart={
+                composer.mode === "new"
+                  ? mondayOf(composer.range.date)
+                  : mondayOf(composer.date)
               }
               current={composer.mode === "edit" ? composer.block : undefined}
               submitLabel={composer.mode === "new" ? "Add block" : "Save"}
@@ -707,6 +797,7 @@ export function DayStructureView({
 function draftOf(block: DayBlockItem): Draft {
   return {
     weekdays: block.weekdays,
+    weekStart: block.weekStart,
     start: block.start,
     end: block.end,
     activityId: block.activityId,
@@ -730,6 +821,7 @@ function BlockForm({
   alsoDuring,
   current,
   initial,
+  defaultWeekStart,
   submitLabel,
   saving = false,
   compact = false,
@@ -744,6 +836,8 @@ function BlockForm({
   /** The block being edited, shown while it isn't linked to an activity. */
   current?: DayBlockItem;
   initial: Draft;
+  /** Monday `YYYY-MM-DD` to assign when "Repeat weekly" is unchecked. */
+  defaultWeekStart: string;
   submitLabel: string;
   saving?: boolean;
   /** Icon-only actions on a muted background, for editing inside the list. */
@@ -856,6 +950,18 @@ function BlockForm({
         )}
         <ChevronDown className="text-muted-foreground ml-auto" />
       </Button>
+      <label className="text-muted-foreground flex cursor-pointer items-center gap-1.5 text-xs select-none">
+        <Checkbox
+          checked={draft.weekStart === null}
+          onCheckedChange={(checked) =>
+            setDraft({
+              ...draft,
+              weekStart: checked === true ? null : defaultWeekStart,
+            })
+          }
+        />
+        <span>Repeat weekly</span>
+      </label>
       <div className="flex flex-1 items-center justify-end gap-1">
         {extra && <div className="mr-auto">{extra}</div>}
         {onCancel && (
@@ -1162,12 +1268,18 @@ function minuteAt(event: React.PointerEvent<HTMLElement>): number {
 }
 
 /** A click (no drag) makes a one-hour block starting at the half hour. */
-function clickRange(day: number, minute: number): Range {
+function clickRange(day: number, date: string, minute: number): Range {
   const from = Math.min(Math.floor(minute / 30) * 30, 1410);
-  return { day, from, to: Math.min(from + 60, 1440) };
+  return { day, date, from, to: Math.min(from + 60, 1440) };
 }
 
-type Drag = { day: number; anchor: number; current: number; pointer: number };
+type Drag = {
+  day: number;
+  date: string;
+  anchor: number;
+  current: number;
+  pointer: number;
+};
 
 function WeekGrid({
   blocks,
@@ -1187,13 +1299,17 @@ function WeekGrid({
   todayDate: string;
   pending: Range | null;
   onSelectDay: (day: number) => void;
-  onPickBlock: (day: number, block: DayBlockItem) => void;
+  onPickBlock: (day: number, date: string, block: DayBlockItem) => void;
   onCreate: (range: Range) => void;
 }) {
   const [drag, setDrag] = useState<Drag | null>(null);
-  const touch = useRef<{ day: number; x: number; y: number; minute: number }>(
-    null,
-  );
+  const touch = useRef<{
+    day: number;
+    date: string;
+    x: number;
+    y: number;
+    minute: number;
+  }>(null);
 
   const columns = useMemo(() => {
     const weekdayByValue = new Map<number, (typeof weekdays)[number]>(
@@ -1206,7 +1322,7 @@ function WeekGrid({
         date,
         day,
         tint: weekTints[isoWeekParity(date)],
-        segments: layoutDay(blocksOn(blocks, day.value)),
+        segments: layoutDay(blocksOn(blocks, day.value, date)),
         timed: assignLanes<PlacedEvent>(
           events
             .filter((event) => event.weekday === day.value && !event.allDay)
@@ -1229,6 +1345,7 @@ function WeekGrid({
   const dragRange: Range | null = drag
     ? {
         day: drag.day,
+        date: drag.date,
         from: Math.min(drag.anchor, drag.current),
         to: Math.max(drag.anchor, drag.current),
       }
@@ -1239,6 +1356,7 @@ function WeekGrid({
   function startPointer(
     event: React.PointerEvent<HTMLDivElement>,
     day: number,
+    date: string,
   ) {
     if (event.button !== 0) return;
     if ((event.target as HTMLElement).closest("[data-item]")) return;
@@ -1248,9 +1366,9 @@ function WeekGrid({
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
       const anchor = Math.floor(minute / snap) * snap;
-      setDrag({ day, anchor, current: anchor, pointer: event.pointerId });
+      setDrag({ day, date, anchor, current: anchor, pointer: event.pointerId });
     } else {
-      touch.current = { day, x: event.clientX, y: event.clientY, minute };
+      touch.current = { day, date, x: event.clientX, y: event.clientY, minute };
     }
   }
 
@@ -1266,7 +1384,7 @@ function WeekGrid({
       if (dragRange && dragRange.to - dragRange.from >= snap) {
         onCreate(dragRange);
       } else {
-        onCreate(clickRange(drag.day, drag.anchor));
+        onCreate(clickRange(drag.day, drag.date, drag.anchor));
       }
       return;
     }
@@ -1277,7 +1395,7 @@ function WeekGrid({
       start &&
       Math.hypot(event.clientX - start.x, event.clientY - start.y) < 10
     ) {
-      onCreate(clickRange(start.day, start.minute));
+      onCreate(clickRange(start.day, start.date, start.minute));
     }
   }
 
@@ -1373,7 +1491,7 @@ function WeekGrid({
                 "linear-gradient(to bottom, var(--border) 1px, transparent 1px)",
               backgroundSize: `100% ${hourHeight}px`,
             }}
-            onPointerDown={(event) => startPointer(event, day.value)}
+            onPointerDown={(event) => startPointer(event, day.value, date)}
             onPointerMove={movePointer}
             onPointerUp={endPointer}
             onPointerCancel={cancelPointer}
@@ -1388,7 +1506,7 @@ function WeekGrid({
                   data-item
                   title={`${titleOf(segment.block)} · ${segment.block.start} – ${segment.block.end}`}
                   aria-label={`${titleOf(segment.block)}, ${segment.block.start} to ${segment.block.end}`}
-                  onClick={() => onPickBlock(day.value, segment.block)}
+                  onClick={() => onPickBlock(day.value, date, segment.block)}
                   className={cn(
                     "focus-visible:ring-ring absolute flex cursor-pointer overflow-hidden rounded px-1.5 text-left text-xs leading-tight shadow-xs outline-none hover:brightness-110 focus-visible:ring-2",
                     roomy ? "flex-col justify-start py-1" : "items-center",
@@ -1441,7 +1559,7 @@ function WeekGrid({
               );
             })}
 
-            {ghost && ghost.day === day.value && (
+            {ghost && ghost.date === date && (
               <div
                 className="border-azure bg-azure/15 text-foreground pointer-events-none absolute inset-x-0.5 z-20 rounded border px-1.5 py-0.5 text-xs tabular-nums"
                 style={{
