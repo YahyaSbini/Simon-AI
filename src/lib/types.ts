@@ -184,7 +184,7 @@ export type WeekEvent = {
 export type CalendarWeek = {
   connected: boolean;
   failed: boolean;
-  /** `YYYY-MM-DD` per Monday … Sunday column: the next 7 days from today. */
+  /** 7 consecutive `YYYY-MM-DD` dates starting from the viewed start date. */
   dates: string[];
   events: WeekEvent[];
 };

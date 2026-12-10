@@ -3,7 +3,6 @@ import { DayStructureView } from "@/components/day-structure-view";
 import { getActivityGroups } from "@/lib/activity-groups";
 import { getCalendarWeek } from "@/lib/calendar";
 import { getActivities, getDayBlocks } from "@/lib/data";
-import { isoWeekday } from "@/lib/day-structure";
 import { getSession } from "@/lib/session";
 import { getTimeZone, todayIn } from "@/lib/timezone";
 
@@ -43,7 +42,7 @@ export default async function DayStructurePage() {
         initialBlocks={blocks}
         activities={activities}
         alsoDuring={alsoDuring}
-        today={isoWeekday(today)}
+        todayDate={today}
         week={week}
       />
     </div>

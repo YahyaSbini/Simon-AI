@@ -4,6 +4,10 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Copy,
   Pencil,
   Plus,
@@ -34,6 +38,7 @@ import {
   durationOf,
   formatDuration,
   fromMinutes,
+  isoWeekday,
   slotsFor,
   toMinutes,
   weekdays,
@@ -85,6 +90,36 @@ function dayName(day: number): string {
   return weekdays.find((item) => item.value === day)?.label ?? "";
 }
 
+function shiftDateKey(date: string, days: number): string {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+function consecutiveDates(start: string): string[] {
+  return Array.from({ length: 7 }, (_, index) => shiftDateKey(start, index));
+}
+
+function formatRange(dates: string[]): string {
+  if (dates.length === 0) return "";
+  const first = dates[0];
+  const last = dates[dates.length - 1];
+  const sameYear = first.slice(0, 4) === last.slice(0, 4);
+  const fmt = (key: string, includeYear: boolean) => {
+    const [year, month, day] = key.split("-").map(Number);
+    return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(
+      undefined,
+      {
+        day: "numeric",
+        month: "short",
+        ...(includeYear ? { year: "numeric" } : {}),
+        timeZone: "UTC",
+      },
+    );
+  };
+  return `${fmt(first, !sameYear)} – ${fmt(last, !sameYear)}`;
+}
+
 type Range = { day: number; from: number; to: number };
 
 type Composer =
@@ -95,25 +130,44 @@ export function DayStructureView({
   initialBlocks,
   activities,
   alsoDuring,
-  today,
+  todayDate,
   week,
 }: {
   initialBlocks: DayBlockItem[];
   activities: ActivityItem[];
   /** Activity id → ids of activities attached to it in Time Investment. */
   alsoDuring: Record<string, string[]>;
-  today: number;
+  todayDate: string;
   week: CalendarWeek;
 }) {
+  const today = isoWeekday(todayDate);
   const [blocks, setBlocks] = useState(initialBlocks);
   const [day, setDay] = useState(today);
+  const [startDate, setStartDate] = useState(todayDate);
+  const [weekState, setWeekState] = useState(week);
+  const [loadingWeek, setLoadingWeek] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [composer, setComposer] = useState<Composer | null>(null);
   const [copying, setCopying] = useState(false);
   const [saving, setSaving] = useState(false);
   const latest = useRef(blocks);
   latest.current = blocks;
+  const previousToday = useRef(todayDate);
+  const weekRequest = useRef(0);
   const router = useRouter();
+
+  useEffect(() => {
+    if (previousToday.current !== todayDate) {
+      const wasOnToday = startDate === previousToday.current;
+      previousToday.current = todayDate;
+      if (wasOnToday) {
+        setStartDate(todayDate);
+        setWeekState(week);
+      }
+    } else if (startDate === todayDate) {
+      setWeekState(week);
+    }
+  }, [todayDate, week, startDate]);
 
   useEffect(() => {
     const now = new Date();
@@ -124,7 +178,44 @@ export function DayStructureView({
       midnight.getTime() - now.getTime(),
     );
     return () => clearTimeout(timer);
-  }, [router, today]);
+  }, [router, todayDate]);
+
+  async function navigateWeek(nextStart: string) {
+    setStartDate(nextStart);
+    const nextDates = consecutiveDates(nextStart);
+
+    if (!weekState.connected) {
+      setWeekState((current) => ({ ...current, dates: nextDates }));
+      return;
+    }
+
+    const id = ++weekRequest.current;
+    setLoadingWeek(true);
+    setWeekState((current) => ({
+      ...current,
+      dates: nextDates,
+      events: [],
+      failed: false,
+    }));
+
+    try {
+      const response = await fetch(
+        `/api/calendar/week?start=${encodeURIComponent(nextStart)}`,
+      );
+      if (weekRequest.current !== id) return;
+      if (!response.ok) {
+        setWeekState((current) => ({ ...current, failed: true }));
+      } else {
+        const data = (await response.json()) as CalendarWeek;
+        setWeekState(data);
+      }
+    } catch {
+      if (weekRequest.current !== id) return;
+      setWeekState((current) => ({ ...current, failed: true }));
+    } finally {
+      if (weekRequest.current === id) setLoadingWeek(false);
+    }
+  }
 
   const visible = useMemo(() => blocksOn(blocks, day), [blocks, day]);
   const slots = useMemo(() => slotsFor(visible), [visible]);
@@ -393,18 +484,80 @@ export function DayStructureView({
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-muted-foreground text-xs tracking-wide uppercase">
-            <CollapseToggle
-              open={weekOpen}
-              controls="day-structure-week"
-              onToggle={() => setOpen(["week"], !weekOpen)}
-            >
-              Week
-            </CollapseToggle>
-          </h2>
-          {week.connected && (
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-muted-foreground text-xs tracking-wide uppercase">
+              <CollapseToggle
+                open={weekOpen}
+                controls="day-structure-week"
+                onToggle={() => setOpen(["week"], !weekOpen)}
+              >
+                Week
+              </CollapseToggle>
+            </h2>
+            {weekOpen && (
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Previous week"
+                  title="Previous week"
+                  onClick={() => navigateWeek(shiftDateKey(startDate, -7))}
+                >
+                  <ChevronsLeft />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Previous day"
+                  title="Previous day"
+                  onClick={() => navigateWeek(shiftDateKey(startDate, -1))}
+                >
+                  <ChevronLeft />
+                </Button>
+                <span className="text-muted-foreground px-1 text-xs tabular-nums">
+                  {formatRange(weekState.dates)}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Next day"
+                  title="Next day"
+                  onClick={() => navigateWeek(shiftDateKey(startDate, 1))}
+                >
+                  <ChevronRight />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Next week"
+                  title="Next week"
+                  onClick={() => navigateWeek(shiftDateKey(startDate, 7))}
+                >
+                  <ChevronsRight />
+                </Button>
+                {startDate !== todayDate && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    className="ml-1"
+                    onClick={() => navigateWeek(todayDate)}
+                  >
+                    Today
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+          {weekState.connected && (
             <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-              {week.failed ? (
+              {loadingWeek ? (
+                "Loading Google Calendar…"
+              ) : weekState.failed ? (
                 "Couldn't load Google Calendar events."
               ) : (
                 <>
@@ -412,7 +565,7 @@ export function DayStructureView({
                     className="border-azure bg-card size-3 rounded-[3px] border border-l-[3px]"
                     aria-hidden
                   />
-                  Google Calendar · this week
+                  Google Calendar
                 </>
               )}
             </p>
@@ -421,10 +574,10 @@ export function DayStructureView({
         <CollapseBody id="day-structure-week" open={weekOpen}>
           <WeekGrid
             blocks={blocks}
-            events={week.events}
-            dates={week.dates}
+            events={weekState.events}
+            dates={weekState.dates}
             selected={day}
-            today={today}
+            todayDate={todayDate}
             pending={composing}
             onSelectDay={selectDay}
             onPickBlock={(value, block) => {
@@ -452,9 +605,9 @@ export function DayStructureView({
         <CollapseBody id="day-structure-time" open={timeOpen}>
           <TimeCalculation
             blocks={blocks}
-            events={week.events}
-            dates={week.dates}
-            today={today}
+            events={weekState.events}
+            dates={weekState.dates}
+            todayDate={todayDate}
           />
         </CollapseBody>
       </section>
@@ -995,7 +1148,7 @@ function WeekGrid({
   events,
   dates,
   selected,
-  today,
+  todayDate,
   pending,
   onSelectDay,
   onPickBlock,
@@ -1005,7 +1158,7 @@ function WeekGrid({
   events: WeekEvent[];
   dates: string[];
   selected: number;
-  today: number;
+  todayDate: string;
   pending: Range | null;
   onSelectDay: (day: number) => void;
   onPickBlock: (day: number, block: DayBlockItem) => void;
@@ -1016,9 +1169,15 @@ function WeekGrid({
     null,
   );
 
-  const columns = useMemo(
-    () =>
-      weekdays.map((day) => ({
+  const columns = useMemo(() => {
+    const weekdayByValue = new Map<number, (typeof weekdays)[number]>(
+      weekdays.map((day) => [day.value, day]),
+    );
+    return dates.map((date) => {
+      const value = isoWeekday(date);
+      const day = weekdayByValue.get(value) ?? weekdays[0];
+      return {
+        date,
         day,
         segments: layoutDay(blocksOn(blocks, day.value)),
         timed: assignLanes<PlacedEvent>(
@@ -1035,9 +1194,9 @@ function WeekGrid({
         allDay: events.filter(
           (event) => event.weekday === day.value && event.allDay,
         ),
-      })),
-    [blocks, events],
-  );
+      };
+    });
+  }, [blocks, events, dates]);
   const hasAllDay = columns.some((column) => column.allDay.length > 0);
 
   const dragRange: Range | null = drag
@@ -1104,15 +1263,15 @@ function WeekGrid({
     <div className="border-border bg-card overflow-x-auto rounded-md border">
       <div className="grid min-w-[46rem] grid-cols-[3.25rem_repeat(7,minmax(0,1fr))] select-none">
         <div className="bg-card border-border sticky left-0 z-30 border-b" />
-        {columns.map(({ day }) => {
+        {columns.map(({ date, day }) => {
           const active = selected === day.value;
-          const date = dates[day.value - 1];
+          const isToday = date === todayDate;
           return (
             <button
-              key={day.value}
+              key={date}
               type="button"
               aria-pressed={active}
-              aria-label={day.label}
+              aria-label={`${day.label} ${Number(date.slice(8))}`}
               onClick={() => onSelectDay(day.value)}
               className={cn(
                 "border-border focus-visible:ring-ring flex h-10 items-center justify-center gap-1.5 border-b border-l text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset",
@@ -1123,18 +1282,16 @@ function WeekGrid({
             >
               <span className="sm:hidden">{day.short}</span>
               <span className="hidden sm:inline">{day.label}</span>
-              {date && (
-                <span
-                  className={cn(
-                    "tabular-nums",
-                    day.value === today
-                      ? "bg-azure rounded-full px-1.5 text-xs leading-5 text-white"
-                      : "text-muted-foreground text-xs",
-                  )}
-                >
-                  {Number(date.slice(8))}
-                </span>
-              )}
+              <span
+                className={cn(
+                  "tabular-nums",
+                  isToday
+                    ? "bg-azure rounded-full px-1.5 text-xs leading-5 text-white"
+                    : "text-muted-foreground text-xs",
+                )}
+              >
+                {Number(date.slice(8))}
+              </span>
             </button>
           );
         })}

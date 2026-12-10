@@ -3,6 +3,7 @@ import {
   blocksOn,
   durationOf,
   formatDuration,
+  isoWeekday,
   toMinutes,
   weekdays,
 } from "@/lib/day-structure";
@@ -56,17 +57,22 @@ export function TimeCalculation({
   blocks,
   events,
   dates,
-  today,
+  todayDate,
 }: {
   blocks: DayBlockItem[];
   events: WeekEvent[];
-  /** Monday-indexed `YYYY-MM-DD` per weekday column. */
+  /** 7 consecutive `YYYY-MM-DD` dates in display order. */
   dates: string[];
-  today: number;
+  todayDate: string;
 }) {
-  const days = weekdays.map((day) => {
-    const pieces = piecesOn(blocks, events, day.value);
-    return { day, pieces, busy: busyMinutes(pieces) };
+  const weekdayByValue = new Map<number, (typeof weekdays)[number]>(
+    weekdays.map((day) => [day.value, day]),
+  );
+  const days = dates.map((date) => {
+    const value = isoWeekday(date);
+    const day = weekdayByValue.get(value) ?? weekdays[0];
+    const pieces = piecesOn(blocks, events, value);
+    return { date, day, pieces, busy: busyMinutes(pieces) };
   });
   const weekBusy = days.reduce((sum, { busy }) => sum + busy, 0);
 
@@ -100,12 +106,11 @@ export function TimeCalculation({
       </div>
 
       <ul className="space-y-3 lg:space-y-2">
-        {days.map(({ day, pieces, busy }) => {
-          const date = dates[day.value - 1];
-          const isToday = day.value === today;
+        {days.map(({ date, day, pieces, busy }) => {
+          const isToday = date === todayDate;
           return (
             <li
-              key={day.value}
+              key={date}
               className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1.5 lg:grid-cols-[7rem_1fr_11rem]"
             >
               <span
@@ -117,11 +122,9 @@ export function TimeCalculation({
                 )}
               >
                 {day.label}
-                {date && (
-                  <span className="ml-1.5 text-xs tabular-nums">
-                    {Number(date.slice(8))}
-                  </span>
-                )}
+                <span className="ml-1.5 text-xs tabular-nums">
+                  {Number(date.slice(8))}
+                </span>
               </span>
               <div
                 className="bg-muted relative col-span-2 row-start-2 h-3 overflow-hidden rounded-full lg:col-span-1 lg:col-start-2 lg:row-start-1"
