@@ -399,19 +399,89 @@ export function DayStructureView({
 
   async function copyTo(targets: number[]) {
     setSaving(true);
+    const dateOfDay = new Map(
+      weekState.dates.map((date) => [isoWeekday(date), date]),
+    );
     const weekOfDay = new Map(
       weekState.dates.map((date) => [isoWeekday(date), mondayOf(date)]),
     );
     const operations: Promise<boolean>[] = [];
     let skippedUnlinked = 0;
 
-    for (const block of visible) {
-      if (block.weekStart === null) {
+    function copyIntoWeek(
+      block: DayBlockItem,
+      targetWeek: string,
+      groupTargets: number[],
+    ) {
+      if (!block.activityId) {
+        skippedUnlinked += 1;
+        return;
+      }
+      const existing = latest.current.find(
+        (candidate) =>
+          candidate.weekStart === targetWeek &&
+          candidate.start === block.start &&
+          candidate.end === block.end &&
+          candidate.activityId === block.activityId,
+      );
+      if (existing) {
         operations.push(
-          updateBlock(block.id, {
-            weekdays: [...new Set([...block.weekdays, ...targets])].sort(),
+          updateBlock(existing.id, {
+            weekdays: [...new Set([...existing.weekdays, ...groupTargets])].sort(),
           }),
         );
+      } else {
+        operations.push(
+          createBlock({
+            weekdays: [...new Set(groupTargets)].sort(),
+            weekStart: targetWeek,
+            start: block.start,
+            end: block.end,
+            activityId: block.activityId,
+          }),
+        );
+      }
+    }
+
+    for (const block of visible) {
+      if (block.weekStart === null) {
+        const inRange: number[] = [];
+        const pastEndByWeek = new Map<string, number[]>();
+
+        for (const target of targets) {
+          const targetDate = dateOfDay.get(target);
+          if (block.endDate && targetDate && targetDate > block.endDate) {
+            const targetWeek = mondayOf(targetDate);
+            const list = pastEndByWeek.get(targetWeek) ?? [];
+            list.push(target);
+            pastEndByWeek.set(targetWeek, list);
+          } else {
+            inRange.push(target);
+          }
+        }
+
+        if (inRange.length) {
+          const inRangeDates = new Set(
+            inRange
+              .map((target) => dateOfDay.get(target))
+              .filter((value): value is string => Boolean(value)),
+          );
+          const excludedDates = block.excludedDates.filter(
+            (date) => !inRangeDates.has(date),
+          );
+          operations.push(
+            updateBlock(block.id, {
+              weekdays: [...new Set([...block.weekdays, ...inRange])].sort(),
+              ...(excludedDates.length !== block.excludedDates.length
+                ? { excludedDates }
+                : {}),
+            }),
+          );
+        }
+
+        for (const [targetWeek, groupTargets] of pastEndByWeek) {
+          copyIntoWeek(block, targetWeek, groupTargets);
+        }
         continue;
       }
 
@@ -432,35 +502,8 @@ export function DayStructureView({
               ].sort(),
             }),
           );
-        } else if (block.activityId) {
-          const existing = latest.current.find(
-            (candidate) =>
-              candidate.weekStart === targetWeek &&
-              candidate.start === block.start &&
-              candidate.end === block.end &&
-              candidate.activityId === block.activityId,
-          );
-          if (existing) {
-            operations.push(
-              updateBlock(existing.id, {
-                weekdays: [
-                  ...new Set([...existing.weekdays, ...groupTargets]),
-                ].sort(),
-              }),
-            );
-          } else {
-            operations.push(
-              createBlock({
-                weekdays: [...new Set(groupTargets)].sort(),
-                weekStart: targetWeek,
-                start: block.start,
-                end: block.end,
-                activityId: block.activityId,
-              }),
-            );
-          }
         } else {
-          skippedUnlinked += 1;
+          copyIntoWeek(block, targetWeek, groupTargets);
         }
       }
     }
