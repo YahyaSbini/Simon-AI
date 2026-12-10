@@ -15,6 +15,27 @@ try {
       },
     );
   }
+
+  // One-time migration when week_start is first added: pin existing blocks to the current week
+  // so future weeks start clean (only Google Calendar events) unless marked Repeat weekly.
+  const [{ exists: hasDayBlock }] = await sql`
+    select exists (
+      select 1 from information_schema.tables
+      where table_schema = 'public' and table_name = 'day_block'
+    ) as exists
+  `;
+  if (hasDayBlock) {
+    const [{ exists: hasWeekStart }] = await sql`
+      select exists (
+        select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'day_block' and column_name = 'week_start'
+      ) as exists
+    `;
+    if (!hasWeekStart) {
+      await sql`alter table day_block add column week_start text`;
+      await sql`update day_block set week_start = '2026-12-07'`;
+    }
+  }
 } finally {
   await sql.end();
 }

@@ -19,9 +19,10 @@ function piecesOn(
   blocks: DayBlockItem[],
   events: WeekEvent[],
   weekday: number,
+  date: string,
 ): Piece[] {
   const pieces: Piece[] = [];
-  for (const block of blocksOn(blocks, weekday)) {
+  for (const block of blocksOn(blocks, weekday, date)) {
     const start = toMinutes(block.start);
     const end = start + durationOf(block);
     pieces.push({ from: start, to: Math.min(end, 1440), color: block.color });
@@ -71,7 +72,7 @@ export function TimeCalculation({
   const days = dates.map((date) => {
     const value = isoWeekday(date);
     const day = weekdayByValue.get(value) ?? weekdays[0];
-    const pieces = piecesOn(blocks, events, value);
+    const pieces = piecesOn(blocks, events, value, date);
     return { date, day, pieces, busy: busyMinutes(pieces) };
   });
   const weekBusy = days.reduce((sum, { busy }) => sum + busy, 0);

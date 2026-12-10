@@ -346,6 +346,8 @@ export const dayBlock = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     /** ISO weekdays (1 = Monday) this block applies to. */
     weekdays: integer("weekdays").array().notNull(),
+    /** Monday `YYYY-MM-DD` for a single-week block, or `null` when it repeats every week. */
+    weekStart: text("week_start"),
     /** Local time as HH:MM; `end` before `start` means the block runs overnight. */
     start: text("start").notNull(),
     end: text("end").notNull(),

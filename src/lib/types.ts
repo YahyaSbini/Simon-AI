@@ -9,6 +9,8 @@ export type ListItem = {
 export type DayBlockItem = {
   id: string;
   weekdays: number[];
+  /** Monday `YYYY-MM-DD` for a single-week block, or `null` when it repeats every week. */
+  weekStart: string | null;
   start: string;
   end: string;
   label: string;

@@ -360,6 +360,7 @@ export function serializeDayBlock(row: DayBlock): DayBlockItem {
   return {
     id: row.id,
     weekdays: row.weekdays,
+    weekStart: row.weekStart,
     start: row.start,
     end: row.end,
     label: row.label,
