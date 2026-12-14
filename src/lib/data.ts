@@ -363,6 +363,7 @@ export function serializeDayBlock(row: DayBlock): DayBlockItem {
     weekStart: row.weekStart,
     endDate: row.endDate,
     excludedDates: row.excludedDates,
+    showInMyDay: row.showInMyDay,
     start: row.start,
     end: row.end,
     label: row.label,

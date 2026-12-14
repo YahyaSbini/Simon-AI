@@ -47,6 +47,17 @@ export function dayRangeIn(
   };
 }
 
+/** UTC ISO string for local `date` (`YYYY-MM-DD`) and `time` (`HH:MM`) in `timeZone`. */
+export function localDateTimeIn(
+  date: string,
+  time: string,
+  timeZone: string,
+): string {
+  const naive = new Date(`${date}T${time}:00Z`);
+  const first = new Date(naive.getTime() - offsetMs(naive, timeZone));
+  return new Date(naive.getTime() - offsetMs(first, timeZone)).toISOString();
+}
+
 function localMidnight(date: string, timeZone: string): Date {
   const naiveMidnight = new Date(`${date}T00:00:00Z`);
   return new Date(naiveMidnight.getTime() - offsetMs(naiveMidnight, timeZone));
