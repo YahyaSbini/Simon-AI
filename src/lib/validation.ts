@@ -95,6 +95,7 @@ const dayBlockFields = z.object({
   excludedDates: z
     .array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))
     .optional(),
+  showInMyDay: z.boolean().optional(),
   start: z.string().regex(/^\d{2}:\d{2}$/),
   end: z.string().regex(/^\d{2}:\d{2}$/),
   activityId: z.string().uuid(),

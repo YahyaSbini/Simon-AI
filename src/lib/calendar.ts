@@ -4,8 +4,9 @@ import { currentKeyOwner } from "@/lib/key-scope";
 import { db } from "@/db";
 import { account, calendarEventCompletion } from "@/db/schema";
 import { auth, calendarScope, googleConfigured } from "@/lib/auth";
-import { isoWeekday } from "@/lib/day-structure";
-import { dayRangeIn } from "@/lib/timezone";
+import { getDayBlocks } from "@/lib/data";
+import { blocksOn, isoWeekday, toMinutes } from "@/lib/day-structure";
+import { dayRangeIn, localDateTimeIn } from "@/lib/timezone";
 import type {
   CalendarAgenda,
   CalendarEvent,
@@ -127,46 +128,79 @@ async function fetchGoogleEvents(
   };
 }
 
-/** Events from the user's primary Google calendar for a single local day. */
+/** Events from the user's primary Google calendar and opted-in Day Structure blocks for a single local day. */
 export async function getCalendarAgenda(
   userId: string,
   date: string,
   timeZone: string,
 ): Promise<CalendarAgenda> {
   const { start, end } = dayRangeIn(date, timeZone);
-  const result = await fetchGoogleEvents(userId, start, end, timeZone, 50);
+  const [result, completionRows, allBlocks] = await Promise.all([
+    fetchGoogleEvents(userId, start, end, timeZone, 50),
+    db
+      .select({ eventId: calendarEventCompletion.eventId })
+      .from(calendarEventCompletion)
+      .where(
+        and(
+          eq(calendarEventCompletion.userId, userId),
+          eq(calendarEventCompletion.date, date),
+        ),
+      ),
+    getDayBlocks(userId),
+  ]);
 
-  if (!result.connected || result.failed) {
-    return { connected: result.connected, failed: result.failed, events: [] };
-  }
+  const ticked = new Set(completionRows.map((row) => row.eventId));
 
-  const ticked = new Set(
-    (
-      await db
-        .select({ eventId: calendarEventCompletion.eventId })
-        .from(calendarEventCompletion)
-        .where(
-          and(
-            eq(calendarEventCompletion.userId, userId),
-            eq(calendarEventCompletion.date, date),
-          ),
-        )
-    ).map((row) => row.eventId),
-  );
+  const googleEvents: CalendarEvent[] =
+    result.connected && !result.failed
+      ? result.items
+          .filter((item) => !ticked.has(item.id))
+          .map((item) => ({
+            id: item.id,
+            title: item.summary ?? "Untitled event",
+            start: item.start?.dateTime ?? null,
+            end: item.end?.dateTime ?? null,
+            allDay: !item.start?.dateTime,
+            location: item.location ?? null,
+            url: item.htmlLink ?? null,
+          }))
+      : [];
 
-  const events: CalendarEvent[] = result.items
-    .filter((item) => !ticked.has(item.id))
-    .map((item) => ({
-      id: item.id,
-      title: item.summary ?? "Untitled event",
-      start: item.start?.dateTime ?? null,
-      end: item.end?.dateTime ?? null,
-      allDay: !item.start?.dateTime,
-      location: item.location ?? null,
-      url: item.htmlLink ?? null,
+  const blockEvents: CalendarEvent[] = blocksOn(
+    allBlocks,
+    isoWeekday(date),
+    date,
+  )
+    .filter((block) => block.showInMyDay && !ticked.has(`block:${block.id}`))
+    .map((block) => ({
+      id: `block:${block.id}`,
+      title:
+        [block.emoji, block.label].filter(Boolean).join(" ") ||
+        "Untitled block",
+      start: localDateTimeIn(date, block.start, timeZone),
+      end: localDateTimeIn(
+        toMinutes(block.end) <= toMinutes(block.start)
+          ? shiftDate(date, 1)
+          : date,
+        block.end,
+        timeZone,
+      ),
+      allDay: false,
+      location: null,
+      url: null,
     }));
 
-  return { connected: true, failed: false, events };
+  const events = [...googleEvents, ...blockEvents].sort((a, b) => {
+    if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
+    if (!a.start || !b.start) return 0;
+    return Date.parse(a.start) - Date.parse(b.start);
+  });
+
+  return {
+    connected: result.connected,
+    failed: result.failed,
+    events,
+  };
 }
 
 function shiftDate(date: string, days: number): string {

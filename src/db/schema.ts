@@ -355,6 +355,8 @@ export const dayBlock = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
+    /** Whether this block also appears in My Day → Schedule. */
+    showInMyDay: boolean("show_in_my_day").notNull().default(false),
     /** Local time as HH:MM; `end` before `start` means the block runs overnight. */
     start: text("start").notNull(),
     end: text("end").notNull(),

@@ -15,6 +15,8 @@ export type DayBlockItem = {
   endDate: string | null;
   /** Specific `YYYY-MM-DD` dates skipped for a repeating block. */
   excludedDates: string[];
+  /** Whether this block also appears in My Day → Schedule. */
+  showInMyDay: boolean;
   start: string;
   end: string;
   label: string;

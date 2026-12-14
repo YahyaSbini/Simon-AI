@@ -256,7 +256,9 @@ export function MyDayView({
 
   return (
     <div className="flex flex-col gap-10 pb-24">
-      {agenda.connected && <Agenda agenda={agenda} date={date} />}
+      {(agenda.connected || agenda.events.length > 0) && (
+        <Agenda agenda={agenda} date={date} />
+      )}
 
       <div className="space-y-10">
         {empty ? (

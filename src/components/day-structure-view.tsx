@@ -60,6 +60,7 @@ function titleOf(block: Pick<DayBlockItem, "emoji" | "label">): string {
 type Draft = {
   weekdays: number[];
   weekStart: string | null;
+  showInMyDay: boolean;
   start: string;
   end: string;
   activityId: string | null;
@@ -433,7 +434,8 @@ export function DayStructureView({
           candidate.weekStart === targetWeek &&
           candidate.start === block.start &&
           candidate.end === block.end &&
-          candidate.activityId === block.activityId,
+          candidate.activityId === block.activityId &&
+          candidate.showInMyDay === block.showInMyDay,
       );
       if (existing) {
         operations.push(
@@ -446,6 +448,7 @@ export function DayStructureView({
           createBlock({
             weekdays: [...new Set(groupTargets)].sort(),
             weekStart: targetWeek,
+            showInMyDay: block.showInMyDay,
             start: block.start,
             end: block.end,
             activityId: block.activityId,
@@ -700,6 +703,7 @@ export function DayStructureView({
               initial={{
                 weekdays: [day],
                 weekStart: selectedWeekStart,
+                showInMyDay: false,
                 start: nextStart(visible),
                 end: nextEnd(visible),
                 activityId: null,
@@ -863,6 +867,7 @@ export function DayStructureView({
                   ? {
                       weekdays: [composer.range.day],
                       weekStart: mondayOf(composer.range.date),
+                      showInMyDay: false,
                       start: fromMinutes(composer.range.from),
                       end: fromMinutes(composer.range.to),
                       activityId: null,
@@ -989,6 +994,7 @@ function draftOf(block: DayBlockItem): Draft {
   return {
     weekdays: block.weekdays,
     weekStart: block.weekStart,
+    showInMyDay: block.showInMyDay,
     start: block.start,
     end: block.end,
     activityId: block.activityId,
@@ -1152,6 +1158,15 @@ function BlockForm({
           }
         />
         <span>Repeat weekly</span>
+      </label>
+      <label className="text-muted-foreground flex cursor-pointer items-center gap-1.5 text-xs select-none">
+        <Checkbox
+          checked={draft.showInMyDay}
+          onCheckedChange={(checked) =>
+            setDraft({ ...draft, showInMyDay: checked === true })
+          }
+        />
+        <span>Show in My Day</span>
       </label>
       <div className="flex flex-1 items-center justify-end gap-1">
         {extra && <div className="mr-auto">{extra}</div>}
