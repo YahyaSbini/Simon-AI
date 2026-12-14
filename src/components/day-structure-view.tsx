@@ -434,7 +434,8 @@ export function DayStructureView({
           candidate.weekStart === targetWeek &&
           candidate.start === block.start &&
           candidate.end === block.end &&
-          candidate.activityId === block.activityId,
+          candidate.activityId === block.activityId &&
+          candidate.showInMyDay === block.showInMyDay,
       );
       if (existing) {
         operations.push(
