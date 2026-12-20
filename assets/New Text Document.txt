@@ -1,0 +1,102 @@
+Tech stack
+	Frontend: Next.js + React + TypeScript
+UI: Tailwind CSS + shadcn/ui
+Backend: Next.js API or NestJS
+Database: PostgreSQL
+ORM: Drizzle
+Cache: Redis
+Authentication: Better Auth / Auth.js
+
+
+-------------------
+Here is the complete text representation of the **Stick & Twig Rabbit** visual identity and brand guidelines, formatted for clear readability and design alignment:
+
+---
+
+# BRAND IDENTITY GUIDELINES
+
+**Visual Identity System & Logo Specification**
+
+---
+
+## 1. Brand Overview & Concept
+
+* The **Stick & Twig Rabbit** visual identity bridges rustic craftsmanship with organic illustration.
+
+
+* Constructed entirely from natural twigs, forest debris, and binding ties, the character radiates tactile authenticity while maintaining a clean, wide silhouette suitable for modern branding.
+
+
+* The design features a vibrant, piercing **luminous blue eye** (`#2979FF`) as the sole color accent, symbolizing intelligence, clarity, and life within the rustic monochromatic framework.
+
+
+
+---
+
+## 2. Art Style & Aesthetic Direction
+
+### Line Work & Illustration
+
+* Hand-drawn pen and ink crosshatching.
+
+
+* High-contrast charcoal structure on paper.
+
+
+* Organic timber textures and natural irregularities.
+
+
+
+### Core Characteristics
+
+* Seamless cutout format without heavy background boxes.
+
+
+* Wide, balanced composition designed for both web and print applications.
+
+
+* Intricate binding knots wrapped around natural twig joints.
+
+
+
+---
+
+## 3. Color Palette & Site Theme
+
+The brand relies on an authentic parchment paper background paired with dark charcoal ink lines, warm wood tones, and a striking electric blue focal accent.
+
+* **Electric Azure (`#2979FF`)**: Primary eye accent and digital interaction highlight.
+
+
+* **Charcoal Ink (`#2B2926`)**: Primary illustration lines and typography color.
+
+
+* **Natural Wood (`#8D6E63`)**: Earthy twig tone and secondary asset fill.
+
+
+* **Parchment (`#F4F1EA`)**: Warm site background and paper canvas texture.
+
+
+
+---
+
+## 4. Typography Guidelines
+
+* **Primary Sketched Font (Architects Daughter)**: A clean, wide, hand-drawn font designed to mimic architectural or neat hand-sketched lettering with maximum legibility.
+
+
+* **Alternative Hand Font (Kalam Regular)**: An open, friendly, hand-lettered style offering a natural pencil-sketched look that remains extremely clear and readable across headings and descriptions.
+
+
+
+---
+
+## 5. Usage & Application Rules
+
+* **Background Integration**: Always deploy the logo and site elements on the warm parchment background (`#F4F1EA`) to preserve the physical handmade aesthetic.
+
+
+* **Clear Space**: Maintain generous breathing room around the logo silhouette to emphasize the fine twig details and hand-inked crosshatching.
+
+
+* **Color Integrity**: The blue eye must remain vibrant (`#2979FF`) to provide an intentional focal point against the earthy monochromatic twig structure.
