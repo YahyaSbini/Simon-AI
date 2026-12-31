@@ -70,7 +70,7 @@ async function summarizeMoney(userId: string, date: string): Promise<string> {
   await ensureFinanceSetup(userId);
   const entries = await getMonthEntries(userId, monthOf(date));
 
-  if (!entries.length) return "Log income and expenses, set a monthly budget.";
+  if (!entries.length) return "Log income and expenses.";
 
   const left = entries
     .filter((entry) => !entry.expected)
