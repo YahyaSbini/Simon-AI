@@ -13,7 +13,6 @@ import {
   ListTodo,
   Menu,
   Palette,
-  PiggyBank,
   Plus,
   Repeat,
   ScrollText,
@@ -22,7 +21,6 @@ import {
   Star,
   Sun,
   Tags,
-  Wallet,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -99,8 +97,6 @@ export const modules: Module[] = [
         label: "Expected In/Out",
         icon: CalendarSync,
       },
-      { href: "/finance/budget", label: "Budget", icon: Wallet },
-      { href: "/finance/savings", label: "Savings", icon: PiggyBank },
       { href: "/finance/categories", label: "Categories", icon: Tags },
     ],
   },
@@ -194,7 +190,7 @@ export function AppShell({
         <main
           className={cn(
             "mx-auto w-full flex-1 px-4 py-6 md:px-8 md:py-10",
-            moduleId === "time" || pathname.startsWith("/finance/budget")
+            moduleId === "time"
               ? "max-w-7xl"
               : wide
                 ? "max-w-5xl"
